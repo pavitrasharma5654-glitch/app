@@ -1,9 +1,9 @@
 'use client';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Menu, X } from 'lucide-react';
+import { Menu, X, User, LogOut, LayoutDashboard, ChevronDown } from 'lucide-react';
 
 const links = [
   { href: '/', label: 'Home' },
@@ -17,14 +17,32 @@ const links = [
 
 export default function Navbar() {
   const pathname = usePathname();
+  const router = useRouter();
   const [scrolled, setScrolled] = useState(false);
   const [open, setOpen] = useState(false);
+  const [user, setUser] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 20);
     window.addEventListener('scroll', onScroll);
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
+
+  useEffect(() => {
+    try {
+      const u = localStorage.getItem('mome_user');
+      if (u) setUser(JSON.parse(u));
+    } catch {}
+  }, [pathname]);
+
+  const logout = () => {
+    localStorage.removeItem('mome_token');
+    localStorage.removeItem('mome_user');
+    setUser(null);
+    setMenuOpen(false);
+    router.push('/');
+  };
 
   return (
     <motion.header
@@ -54,29 +72,57 @@ export default function Navbar() {
               <Link
                 key={l.href}
                 href={l.href}
-                className={`relative px-4 py-2 text-sm tracking-wide transition-colors ${
-                  active ? 'text-white' : 'text-white/60 hover:text-white'
-                }`}
+                className={`relative px-4 py-2 text-sm tracking-wide transition-colors ${active ? 'text-white' : 'text-white/60 hover:text-white'}`}
               >
                 {l.label}
-                {active && (
-                  <motion.span
-                    layoutId="nav-underline"
-                    className="absolute left-3 right-3 -bottom-1 h-[2px] gradient-crimson rounded-full"
-                  />
-                )}
+                {active && <motion.span layoutId="nav-underline" className="absolute left-3 right-3 -bottom-1 h-[2px] gradient-crimson rounded-full" />}
               </Link>
             );
           })}
         </nav>
 
         <div className="hidden lg:flex items-center gap-3">
-          <Link href="/partnership" className="btn-premium px-5 py-2.5 rounded-full text-sm font-medium bg-white/5 border border-white/10 hover:border-red-500/40 hover:bg-red-500/10 transition">
-            Partner With Us
-          </Link>
-          <Link href="/contact" className="btn-premium px-5 py-2.5 rounded-full text-sm font-medium gradient-crimson glow-crimson-sm hover:scale-105 transition">
-            Get Started
-          </Link>
+          {user ? (
+            <div className="relative">
+              <button onClick={() => setMenuOpen(!menuOpen)} className="flex items-center gap-2 px-4 py-2 rounded-full glass border border-white/10 hover:border-red-500/40 transition">
+                <div className="w-7 h-7 rounded-full gradient-crimson flex items-center justify-center text-white text-xs font-bold">{user.name?.[0]?.toUpperCase() || 'U'}</div>
+                <span className="text-sm text-white">{user.name?.split(' ')[0]}</span>
+                <ChevronDown className="w-3 h-3 text-white/60" />
+              </button>
+              <AnimatePresence>
+                {menuOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -8 }}
+                    className="absolute right-0 top-full mt-2 w-56 glass-strong rounded-xl border border-white/10 overflow-hidden"
+                  >
+                    <div className="p-3 border-b border-white/5">
+                      <div className="text-xs text-white/50">{user.email}</div>
+                      <div className="text-[10px] tracking-[0.3em] text-red-400 mt-1 uppercase">{user.role?.replace('_', ' ')}</div>
+                    </div>
+                    {user.role === 'super_admin' && (
+                      <Link href="/admin" onClick={() => setMenuOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-white hover:bg-white/5 transition">
+                        <LayoutDashboard className="w-4 h-4 text-red-400" /> Admin Dashboard
+                      </Link>
+                    )}
+                    <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-3 text-sm text-white hover:bg-red-500/10 transition">
+                      <LogOut className="w-4 h-4 text-red-400" /> Logout
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          ) : (
+            <>
+              <Link href="/login" className="btn-premium px-5 py-2.5 rounded-full text-sm font-medium bg-white/5 border border-white/10 hover:border-red-500/40 hover:bg-red-500/10 transition flex items-center gap-1">
+                <User className="w-4 h-4" /> Login
+              </Link>
+              <Link href="/signup" className="btn-premium px-5 py-2.5 rounded-full text-sm font-medium gradient-crimson glow-crimson-sm hover:scale-105 transition">
+                Get Started
+              </Link>
+            </>
+          )}
         </div>
 
         <button onClick={() => setOpen(!open)} className="lg:hidden text-white">
@@ -86,18 +132,23 @@ export default function Navbar() {
 
       <AnimatePresence>
         {open && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="lg:hidden glass-strong overflow-hidden"
-          >
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="lg:hidden glass-strong overflow-hidden">
             <div className="px-6 py-4 flex flex-col gap-1">
               {links.map((l) => (
-                <Link key={l.href} href={l.href} onClick={() => setOpen(false)} className="py-2 text-white/80 hover:text-red-400">
-                  {l.label}
-                </Link>
+                <Link key={l.href} href={l.href} onClick={() => setOpen(false)} className="py-2 text-white/80 hover:text-red-400">{l.label}</Link>
               ))}
+              <div className="border-t border-white/5 my-2" />
+              {user ? (
+                <>
+                  {user.role === 'super_admin' && <Link href="/admin" onClick={() => setOpen(false)} className="py-2 text-red-400">Admin Dashboard</Link>}
+                  <button onClick={logout} className="py-2 text-red-400 text-left">Logout</button>
+                </>
+              ) : (
+                <>
+                  <Link href="/login" onClick={() => setOpen(false)} className="py-2 text-white">Login</Link>
+                  <Link href="/signup" onClick={() => setOpen(false)} className="py-2 text-red-400">Get Started</Link>
+                </>
+              )}
             </div>
           </motion.div>
         )}
