@@ -106,6 +106,16 @@ export default function Navbar() {
                         <LayoutDashboard className="w-4 h-4 text-red-400" /> Admin Dashboard
                       </Link>
                     )}
+                    {['admin', 'expert'].includes(user.role) && (
+                      <Link href="/admin" onClick={() => setMenuOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-white hover:bg-white/5 transition">
+                        <LayoutDashboard className="w-4 h-4 text-red-400" /> Staff Dashboard
+                      </Link>
+                    )}
+                    {['teacher', 'student'].includes(user.role) && (
+                      <Link href="/dashboard" onClick={() => setMenuOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-white hover:bg-white/5 transition">
+                        <LayoutDashboard className="w-4 h-4 text-red-400" /> My Studio
+                      </Link>
+                    )}
                     <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-3 text-sm text-white hover:bg-red-500/10 transition">
                       <LogOut className="w-4 h-4 text-red-400" /> Logout
                     </button>
@@ -140,7 +150,8 @@ export default function Navbar() {
               <div className="border-t border-white/5 my-2" />
               {user ? (
                 <>
-                  {user.role === 'super_admin' && <Link href="/admin" onClick={() => setOpen(false)} className="py-2 text-red-400">Admin Dashboard</Link>}
+                  {['super_admin', 'admin', 'expert'].includes(user.role) && <Link href="/admin" onClick={() => setOpen(false)} className="py-2 text-red-400">Admin Dashboard</Link>}
+                  {['teacher', 'student'].includes(user.role) && <Link href="/dashboard" onClick={() => setOpen(false)} className="py-2 text-red-400">My Studio</Link>}
                   <button onClick={logout} className="py-2 text-red-400 text-left">Logout</button>
                 </>
               ) : (

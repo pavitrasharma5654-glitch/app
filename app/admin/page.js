@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle } from 'lucide-react';
+import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle, Video, Play, Eye, Star } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 
@@ -16,6 +16,8 @@ export default function Admin() {
   const [submissions, setSubmissions] = useState([]);
   const [users, setUsers] = useState([]);
   const [convos, setConvos] = useState([]);
+  const [videos, setVideos] = useState([]);
+  const [playingId, setPlayingId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [confirm, setConfirm] = useState(null); // { type, id, label, onConfirm }
 
@@ -24,7 +26,7 @@ export default function Admin() {
     const u = localStorage.getItem('mome_user');
     if (!t || !u) { router.push('/login'); return; }
     const parsed = JSON.parse(u);
-    if (parsed.role !== 'super_admin') { toast.error('Access denied. Super admin only.'); router.push('/'); return; }
+    if (!['super_admin', 'admin', 'expert'].includes(parsed.role)) { toast.error('Access denied. Staff only.'); router.push('/'); return; }
     setToken(t); setUser(parsed);
   }, [router]);
 
@@ -32,13 +34,14 @@ export default function Admin() {
 
   const loadAll = async () => {
     if (!token) return;
-    const [s, sub, us, c] = await Promise.all([
-      fetch('/api/admin/stats', { headers: headers() }).then(r => r.json()),
-      fetch('/api/admin/submissions', { headers: headers() }).then(r => r.json()),
-      fetch('/api/admin/users', { headers: headers() }).then(r => r.json()),
-      fetch('/api/admin/conversations', { headers: headers() }).then(r => r.json()),
+    const [s, sub, us, c, v] = await Promise.all([
+      fetch('/api/admin/stats', { headers: headers() }).then(r => r.json()).catch(() => ({})),
+      fetch('/api/admin/submissions', { headers: headers() }).then(r => r.json()).catch(() => ({})),
+      fetch('/api/admin/users', { headers: headers() }).then(r => r.json()).catch(() => ({})),
+      fetch('/api/admin/conversations', { headers: headers() }).then(r => r.json()).catch(() => ({})),
+      fetch('/api/admin/videos', { headers: headers() }).then(r => r.json()).catch(() => ({})),
     ]);
-    setStats(s); setSubmissions(sub.items || []); setUsers(us.items || []); setConvos(c.items || []);
+    setStats(s); setSubmissions(sub.items || []); setUsers(us.items || []); setConvos(c.items || []); setVideos(v.items || []);
     setLoading(false);
   };
 
@@ -72,6 +75,20 @@ export default function Admin() {
     detail: 'This AI conversation log will be permanently removed.',
     onConfirm: () => doDelete(`/api/admin/conversations/${id}`, () => setConvos(convos.filter(c => c.id !== id)), 'Conversation'),
   });
+
+  const deleteVideoFn = (id) => setConfirm({
+    label: 'this video',
+    detail: 'The video file and metadata will be permanently removed.',
+    onConfirm: () => doDelete(`/api/admin/videos/${id}`, () => setVideos(videos.filter(v => v.id !== id)), 'Video'),
+  });
+
+  const toggleShowcase = async (id, newVal) => {
+    const res = await fetch(`/api/admin/videos/${id}/showcase`, { method: 'PATCH', headers: { 'Content-Type': 'application/json', ...headers() }, body: JSON.stringify({ isShowcase: newVal }) });
+    if (res.ok) {
+      toast.success(newVal ? 'Video featured publicly' : 'Removed from showcase');
+      setVideos(videos.map(v => v.id === id ? { ...v, isShowcase: newVal, status: newVal ? 'approved' : v.status } : v));
+    } else toast.error('Failed');
+  };
   const clearAllConvos = () => setConfirm({
     label: 'ALL conversations',
     detail: `This will permanently delete all ${convos.length} AI conversation logs.`,
@@ -108,6 +125,7 @@ export default function Admin() {
               <div className="flex flex-wrap gap-2 mb-8 border-b border-white/5 pb-4">
                 {[
                   { id: 'overview', label: 'Overview', icon: Sparkles },
+                  { id: 'videos', label: `Videos (${videos.length})`, icon: Video },
                   { id: 'submissions', label: `Applications (${submissions.length})`, icon: FileText },
                   { id: 'users', label: `Users (${users.length})`, icon: Users },
                   { id: 'ai', label: `AI Chats (${convos.length})`, icon: MessageSquare },
@@ -136,6 +154,54 @@ export default function Admin() {
                     </div>
                   </div>
                 </div>
+              )}
+
+              {tab === 'videos' && (
+                <>
+                  {videos.length === 0 ? <Empty /> : (
+                    <div className="space-y-4">
+                      {videos.map(v => (
+                        <div key={v.id} className="glass rounded-2xl border border-white/5 overflow-hidden hover:border-red-500/30 transition">
+                          {playingId === v.id && (
+                            <video controls autoPlay className="w-full max-h-[500px] bg-black" src={`/api/videos/${v.id}/stream?token=${token}`} />
+                          )}
+                          <div className="p-5">
+                            <div className="flex items-start justify-between gap-4 flex-wrap">
+                              <div className="flex-1 min-w-[250px]">
+                                <div className="flex items-center gap-2 mb-2 flex-wrap">
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] tracking-[0.25em] uppercase bg-white/10 text-white/80">{v.category}</span>
+                                  {v.isShowcase && <span className="px-2 py-0.5 rounded-full text-[10px] tracking-[0.25em] uppercase gradient-crimson text-white inline-flex items-center gap-1"><Star className="w-3 h-3" /> Featured Live</span>}
+                                  <span className={`px-2 py-0.5 rounded-full text-[10px] tracking-[0.25em] uppercase ${v.status === 'approved' ? 'bg-green-500/20 text-green-300' : v.status === 'rejected' ? 'bg-red-500/20 text-red-300' : 'bg-amber-500/20 text-amber-300'}`}>{v.status || 'pending'}</span>
+                                </div>
+                                <h3 className="font-serif text-xl mb-1">{v.title}</h3>
+                                {v.description && <p className="text-white/55 text-sm mb-2">{v.description}</p>}
+                                <div className="text-xs text-white/40 flex flex-wrap gap-x-4 gap-y-1">
+                                  <span>By {v.uploaderName} ({v.uploaderRole})</span>
+                                  <span>{v.uploaderEmail}</span>
+                                  <span>{(v.size / (1024*1024)).toFixed(1)} MB</span>
+                                  <span>{new Date(v.createdAt).toLocaleString()}</span>
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <button onClick={() => setPlayingId(playingId === v.id ? null : v.id)} className="px-3 py-1.5 rounded-full glass border border-white/10 hover:border-red-500/30 text-xs flex items-center gap-1.5">
+                                  <Play className="w-3.5 h-3.5" /> {playingId === v.id ? 'Hide' : 'Play'}
+                                </button>
+                                {user.role === 'super_admin' && (
+                                  <button onClick={() => toggleShowcase(v.id, !v.isShowcase)} className={`px-3 py-1.5 rounded-full text-xs flex items-center gap-1.5 transition ${v.isShowcase ? 'gradient-crimson text-white' : 'glass border border-white/10 hover:border-red-500/30 text-white/70'}`}>
+                                    <Star className="w-3.5 h-3.5" /> {v.isShowcase ? 'Unfeature' : 'Feature Live'}
+                                  </button>
+                                )}
+                                <button onClick={() => deleteVideoFn(v.id)} className="opacity-60 hover:opacity-100 hover:text-red-400 transition p-2 rounded-lg hover:bg-red-500/10">
+                                  <Trash2 className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
 
               {tab === 'submissions' && (

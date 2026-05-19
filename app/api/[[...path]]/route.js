@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid';
 import OpenAI from 'openai';
 import { sendEmail, brandTemplate } from '@/lib/email';
 import { signToken, hashPassword, comparePassword, getUserFromRequest } from '@/lib/auth';
+import { saveVideoFile, deleteVideoFile, streamVideo } from '@/lib/storage';
 
 const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY, baseURL: process.env.OPENAI_BASE_URL });
 
@@ -148,7 +149,7 @@ async function handler(req, { params }) {
       const guard = requireAdmin();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const { userId, role } = await req.json();
-      if (!['super_admin', 'teacher', 'student'].includes(role)) return NextResponse.json({ error: 'invalid role' }, { status: 400 });
+      if (!['super_admin', 'admin', 'expert', 'teacher', 'student'].includes(role)) return NextResponse.json({ error: 'invalid role' }, { status: 400 });
       await db.collection('users').updateOne({ id: userId }, { $set: { role } });
       return NextResponse.json({ success: true });
     }
@@ -237,6 +238,196 @@ async function handler(req, { params }) {
       const passwordHash = await hashPassword(password);
       await db.collection('users').updateOne({ id: reset.userId }, { $set: { passwordHash } });
       await db.collection('password_resets').updateOne({ token }, { $set: { used: true, usedAt: new Date() } });
+      return NextResponse.json({ success: true });
+    }
+
+    // =============== VIDEOS ===============
+    const STAFF_ROLES = ['super_admin', 'admin', 'expert'];
+    const requireUser = () => {
+      const u = getUserFromRequest(req);
+      if (!u) return { error: 'unauthorized', status: 401 };
+      return { user: u };
+    };
+    const requireStaff = () => {
+      const u = getUserFromRequest(req);
+      if (!u) return { error: 'unauthorized', status: 401 };
+      if (!STAFF_ROLES.includes(u.role)) return { error: 'forbidden', status: 403 };
+      return { user: u };
+    };
+
+    // Upload video - teachers and students only
+    if (method === 'POST' && route === 'videos/upload') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      if (!['teacher', 'student'].includes(u.role)) return NextResponse.json({ error: 'Only teachers and students can upload videos' }, { status: 403 });
+      const formData = await req.formData();
+      const file = formData.get('file');
+      const title = formData.get('title') || 'Untitled';
+      const description = formData.get('description') || '';
+      const category = formData.get('category') || 'workshop';
+      if (!file || typeof file === 'string') return NextResponse.json({ error: 'No file uploaded' }, { status: 400 });
+      if (file.size > 200 * 1024 * 1024) return NextResponse.json({ error: 'File exceeds 200MB limit' }, { status: 400 });
+      const allowed = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-matroska'];
+      if (file.type && !allowed.includes(file.type)) return NextResponse.json({ error: 'Unsupported video format. Use MP4, WebM, MOV, or MKV.' }, { status: 400 });
+
+      const saved = await saveVideoFile(file);
+      const doc = {
+        id: saved.id,
+        filename: saved.filename,
+        originalName: saved.originalName,
+        title: String(title),
+        description: String(description),
+        category: String(category),
+        size: saved.size,
+        contentType: saved.contentType,
+        uploaderId: u.id,
+        uploaderName: u.name,
+        uploaderEmail: u.email,
+        uploaderRole: u.role,
+        isShowcase: false,
+        status: 'pending', // pending, approved, rejected
+        createdAt: new Date(),
+      };
+      await db.collection('videos').insertOne(doc);
+
+      // Notify team via email
+      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || '';
+      const html = brandTemplate({
+        heading: 'New Video Submission',
+        subheading: 'VIDEO SUBMITTED',
+        rows: [
+          ['Title', doc.title],
+          ['Category', doc.category],
+          ['Description', doc.description || '—'],
+          ['Uploaded By', `${u.name} (${u.role})`],
+          ['Email', u.email],
+          ['Size', `${(saved.size / (1024*1024)).toFixed(2)} MB`],
+          ['Review Link', `<a href="${baseUrl}/admin" style="color:#dc143c;">Open Admin Dashboard</a>`],
+        ],
+        footerNote: 'Login to the MØMÉ admin dashboard to review and showcase this submission.',
+      });
+      sendEmail({ to: process.env.NOTIFICATION_EMAIL, subject: `[MØMÉ] New Video: ${doc.title}`, html, replyTo: u.email }).catch((e) => console.error('Video email error:', e));
+
+      const { _id, ...rest } = doc;
+      return NextResponse.json({ success: true, video: rest });
+    }
+
+    // Stream video (with Range support)
+    if (method === 'GET' && route.match(/^videos\/[^\/]+\/stream$/)) {
+      const id = route.split('/')[1];
+      const v = await db.collection('videos').findOne({ id });
+      if (!v) return NextResponse.json({ error: 'not found' }, { status: 404 });
+
+      // Public if isShowcase, else require auth (also support token from query for <video> tag)
+      if (!v.isShowcase) {
+        let u = getUserFromRequest(req);
+        if (!u) {
+          const url = new URL(req.url);
+          const tok = url.searchParams.get('token');
+          if (tok) {
+            const { verifyToken } = await import('@/lib/auth');
+            u = verifyToken(tok);
+          }
+        }
+        if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+        if (!STAFF_ROLES.includes(u.role) && u.id !== v.uploaderId) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      }
+
+      const range = req.headers.get('range');
+      const result = streamVideo(v.filename, range);
+      if (!result) return NextResponse.json({ error: 'file not found' }, { status: 404 });
+
+      if (result.partial) {
+        return new Response(result.stream, {
+          status: 206,
+          headers: {
+            'Content-Range': `bytes ${result.start}-${result.end}/${result.fileSize}`,
+            'Accept-Ranges': 'bytes',
+            'Content-Length': String(result.chunkSize),
+            'Content-Type': v.contentType || 'video/mp4',
+            'Cache-Control': 'no-cache',
+          },
+        });
+      }
+      return new Response(result.stream, {
+        status: 200,
+        headers: {
+          'Content-Length': String(result.fileSize),
+          'Content-Type': v.contentType || 'video/mp4',
+          'Accept-Ranges': 'bytes',
+        },
+      });
+    }
+
+    // List videos - role-based
+    if (method === 'GET' && route === 'videos') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      let filter = {};
+      if (!STAFF_ROLES.includes(u.role)) {
+        // teachers and students see their own uploads
+        filter = { uploaderId: u.id };
+      }
+      const rows = await db.collection('videos').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(200).toArray();
+      return NextResponse.json({ items: rows });
+    }
+
+    // Public showcase list (no auth)
+    if (method === 'GET' && route === 'videos/showcase') {
+      const rows = await db.collection('videos').find({ isShowcase: true }, { projection: { _id: 0, filename: 0, uploaderEmail: 0 } }).sort({ createdAt: -1 }).limit(20).toArray();
+      return NextResponse.json({ items: rows });
+    }
+
+    // Toggle showcase (super_admin only)
+    if (method === 'PATCH' && route.match(/^admin\/videos\/[^\/]+\/showcase$/)) {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      const { isShowcase } = await req.json();
+      await db.collection('videos').updateOne({ id }, { $set: { isShowcase: !!isShowcase, status: isShowcase ? 'approved' : 'pending' } });
+      return NextResponse.json({ success: true });
+    }
+
+    // Update video status (staff)
+    if (method === 'PATCH' && route.match(/^admin\/videos\/[^\/]+\/status$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      const { status } = await req.json();
+      if (!['pending', 'approved', 'rejected'].includes(status)) return NextResponse.json({ error: 'invalid status' }, { status: 400 });
+      await db.collection('videos').updateOne({ id }, { $set: { status } });
+      return NextResponse.json({ success: true });
+    }
+
+    // List all videos (staff)
+    if (method === 'GET' && route === 'admin/videos') {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const rows = await db.collection('videos').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(500).toArray();
+      return NextResponse.json({ items: rows });
+    }
+
+    // Delete video (staff)
+    if (method === 'DELETE' && route.match(/^admin\/videos\/[^\/]+$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      const v = await db.collection('videos').findOne({ id });
+      if (v) deleteVideoFile(v.filename);
+      const r = await db.collection('videos').deleteOne({ id });
+      return NextResponse.json({ success: true, deleted: r.deletedCount });
+    }
+
+    // Delete own video (uploader)
+    if (method === 'DELETE' && route.match(/^videos\/[^\/]+$/)) {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      const id = route.split('/')[1];
+      const v = await db.collection('videos').findOne({ id });
+      if (!v) return NextResponse.json({ error: 'not found' }, { status: 404 });
+      if (v.uploaderId !== u.id && !STAFF_ROLES.includes(u.role)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      deleteVideoFile(v.filename);
+      await db.collection('videos').deleteOne({ id });
       return NextResponse.json({ success: true });
     }
 

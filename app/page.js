@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, Sparkles, GraduationCap, Building2, Users, Brain, Star } from 'lucide-react';
+import { ArrowRight, Sparkles, GraduationCap, Building2, Users, Brain, Star, Play, Trophy } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 
@@ -22,6 +23,12 @@ const stats = [
 ];
 
 export default function Home() {
+  const [showcase, setShowcase] = useState([]);
+  const [playingId, setPlayingId] = useState(null);
+  useEffect(() => {
+    fetch('/api/videos/showcase').then(r => r.json()).then(d => setShowcase(d.items || [])).catch(() => {});
+  }, []);
+
   return (
     <div className="relative bg-black text-white min-h-screen overflow-hidden">
       <Navbar />
@@ -171,8 +178,59 @@ export default function Home() {
         </motion.div>
       </section>
 
-      <Footer />
+      {/* PUBLIC SHOWCASE */}
+      {showcase.length > 0 && (
+        <section className="relative py-24 px-6">
+          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-red-950/10 to-transparent" />
+          <div className="relative max-w-7xl mx-auto">
+            <motion.div initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ duration: 0.8 }} className="text-center mb-16">
+              <div className="inline-flex items-center gap-2 px-4 py-2 mb-6 rounded-full glass border border-red-500/20">
+                <Trophy className="w-3 h-3 text-red-400" />
+                <span className="text-xs tracking-[0.3em] text-red-300">SCHOLARSHIP WINNERS</span>
+              </div>
+              <h2 className="font-serif text-5xl md:text-6xl gradient-text-metal">Voices of the future.</h2>
+              <p className="text-white/55 mt-4 max-w-2xl mx-auto">Featured submissions from our scholarship winners and standout students.</p>
+            </motion.div>
+            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {showcase.map((v) => (
+                <motion.div
+                  key={v.id}
+                  initial={{ opacity: 0, y: 30 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.5 }}
+                  className="glass-strong rounded-2xl border border-red-500/20 overflow-hidden hover:border-red-500/50 transition group"
+                >
+                  <div className="relative aspect-video bg-black overflow-hidden">
+                    {playingId === v.id ? (
+                      <video controls autoPlay className="w-full h-full" src={`/api/videos/${v.id}/stream`} />
+                    ) : (
+                      <button onClick={() => setPlayingId(v.id)} className="absolute inset-0 flex items-center justify-center gradient-crimson opacity-90 group-hover:opacity-100 transition">
+                        <div className="w-20 h-20 rounded-full bg-white/20 backdrop-blur-sm flex items-center justify-center group-hover:scale-110 transition">
+                          <Play className="w-8 h-8 text-white ml-1" fill="white" />
+                        </div>
+                      </button>
+                    )}
+                  </div>
+                  <div className="p-6">
+                    <div className="flex items-center gap-2 mb-2">
+                      <span className="text-[10px] tracking-[0.25em] uppercase text-red-400">{v.category}</span>
+                      <span className="text-[10px] tracking-[0.25em] uppercase gradient-crimson text-white px-2 py-0.5 rounded-full inline-flex items-center gap-1">
+                        <Star className="w-2.5 h-2.5" /> Featured
+                      </span>
+                    </div>
+                    <h3 className="font-serif text-xl text-white">{v.title}</h3>
+                    {v.description && <p className="text-white/55 text-sm mt-2 line-clamp-2">{v.description}</p>}
+                    <div className="text-xs text-white/40 mt-3">By {v.uploaderName}</div>
+                  </div>
+                </motion.div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
+      <Footer />
     </div>
   );
 }

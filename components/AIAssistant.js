@@ -15,7 +15,7 @@ export default function AIAssistant() {
   const endRef = useRef(null);
 
   // Hide on admin and auth pages
-  const hide = pathname?.startsWith('/admin') || pathname === '/login' || pathname === '/signup' || pathname?.startsWith('/forgot-password') || pathname?.startsWith('/reset-password');
+  const hide = pathname?.startsWith('/admin') || pathname?.startsWith('/dashboard') || pathname === '/login' || pathname === '/signup' || pathname?.startsWith('/forgot-password') || pathname?.startsWith('/reset-password');
 
   useEffect(() => {
     if (open) endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
