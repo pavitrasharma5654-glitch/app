@@ -4,7 +4,6 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import AIAssistant from '@/components/AIAssistant';
 import { Building2, Users, Trophy, BookOpen, Sparkles, ArrowRight, Loader2 } from 'lucide-react';
 
 const benefits = [
@@ -97,7 +96,7 @@ export default function Partnership() {
         </div>
       </section>
       <Footer />
-      <AIAssistant />
+
     </div>
   );
 }

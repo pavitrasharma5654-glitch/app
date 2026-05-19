@@ -4,7 +4,6 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import AIAssistant from '@/components/AIAssistant';
 import { Phone, Mail, MapPin, Send, Loader2 } from 'lucide-react';
 
 export default function Contact() {
@@ -73,7 +72,7 @@ export default function Contact() {
         </div>
       </section>
       <Footer />
-      <AIAssistant />
+
     </div>
   );
 }

@@ -160,6 +160,86 @@ async function handler(req, { params }) {
       return NextResponse.json({ items: rows });
     }
 
+    // DELETE endpoints (admin only)
+    if (method === 'DELETE' && route.startsWith('admin/submissions/')) {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      const r = await db.collection('form_submissions').deleteOne({ id });
+      return NextResponse.json({ success: true, deleted: r.deletedCount });
+    }
+
+    if (method === 'DELETE' && route.startsWith('admin/conversations/')) {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      const r = await db.collection('ai_conversations').deleteOne({ id });
+      return NextResponse.json({ success: true, deleted: r.deletedCount });
+    }
+
+    if (method === 'DELETE' && route === 'admin/conversations') {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const r = await db.collection('ai_conversations').deleteMany({});
+      return NextResponse.json({ success: true, deleted: r.deletedCount });
+    }
+
+    if (method === 'DELETE' && route.startsWith('admin/users/')) {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      // Prevent deleting yourself
+      const me = getUserFromRequest(req);
+      const target = await db.collection('users').findOne({ id });
+      if (!target) return NextResponse.json({ error: 'user not found' }, { status: 404 });
+      if (target.id === me.id) return NextResponse.json({ error: 'cannot delete your own account' }, { status: 400 });
+      if (target.email === SUPER_ADMIN) return NextResponse.json({ error: 'cannot delete the founder super admin account' }, { status: 400 });
+      const r = await db.collection('users').deleteOne({ id });
+      return NextResponse.json({ success: true, deleted: r.deletedCount });
+    }
+
+    // FORGOT PASSWORD
+    if (method === 'POST' && route === 'auth/forgot-password') {
+      const { email } = await req.json();
+      if (!email) return NextResponse.json({ error: 'Email required' }, { status: 400 });
+      const lower = email.toLowerCase().trim();
+      const user = await db.collection('users').findOne({ email: lower });
+      // Always return success to avoid email enumeration
+      if (user) {
+        const token = uuidv4();
+        const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+        await db.collection('password_resets').insertOne({ token, userId: user.id, email: lower, expiresAt, used: false, createdAt: new Date() });
+        const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
+        const resetUrl = `${baseUrl}/reset-password/${token}`;
+        const html = brandTemplate({
+          heading: 'Reset your password',
+          subheading: 'PASSWORD RESET',
+          rows: [
+            ['Account', user.name],
+            ['Email', user.email],
+            ['Action', `Click the secure link below to set a new password. This link expires in 1 hour.`],
+            ['Reset Link', `<a href="${resetUrl}" style="color:#dc143c;word-break:break-all;">${resetUrl}</a>`],
+          ],
+          footerNote: 'If you did not request this reset, you can safely ignore this email. Your password will remain unchanged.',
+        });
+        sendEmail({ to: lower, subject: '[MØMÉ] Password Reset Request', html }).catch((e) => console.error('Reset email error:', e));
+      }
+      return NextResponse.json({ success: true, message: 'If an account exists, a reset link has been sent.' });
+    }
+
+    if (method === 'POST' && route === 'auth/reset-password') {
+      const { token, password } = await req.json();
+      if (!token || !password) return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
+      if (password.length < 6) return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
+      const reset = await db.collection('password_resets').findOne({ token, used: false });
+      if (!reset) return NextResponse.json({ error: 'Invalid or expired token' }, { status: 400 });
+      if (new Date(reset.expiresAt) < new Date()) return NextResponse.json({ error: 'Token has expired. Request a new reset.' }, { status: 400 });
+      const passwordHash = await hashPassword(password);
+      await db.collection('users').updateOne({ id: reset.userId }, { $set: { passwordHash } });
+      await db.collection('password_resets').updateOne({ token }, { $set: { used: true, usedAt: new Date() } });
+      return NextResponse.json({ success: true });
+    }
+
     return NextResponse.json({ error: 'not found', route, method }, { status: 404 });
   } catch (e) {
     console.error('API error:', e);

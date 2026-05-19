@@ -115,12 +115,12 @@ export default function Navbar() {
             </div>
           ) : (
             <>
-              <Link href="/login" className="btn-premium px-5 py-2.5 rounded-full text-sm font-medium bg-white/5 border border-white/10 hover:border-red-500/40 hover:bg-red-500/10 transition flex items-center gap-1">
-                <User className="w-4 h-4" /> Login
-              </Link>
-              <Link href="/signup" className="btn-premium px-5 py-2.5 rounded-full text-sm font-medium gradient-crimson glow-crimson-sm hover:scale-105 transition">
-                Get Started
-              </Link>
+          <Link href="/login" className="btn-premium px-4 py-2 rounded-full text-xs font-medium bg-white/5 border border-white/10 hover:border-red-500/40 hover:bg-red-500/10 transition whitespace-nowrap flex items-center gap-1.5">
+            <User className="w-3.5 h-3.5" /> Login
+          </Link>
+          <Link href="/signup" className="btn-premium px-4 py-2 rounded-full text-xs font-medium gradient-crimson glow-crimson-sm hover:scale-105 transition whitespace-nowrap">
+            Get Started
+          </Link>
             </>
           )}
         </div>

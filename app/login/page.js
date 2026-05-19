@@ -42,6 +42,9 @@ export default function Login() {
             <form onSubmit={submit} className="space-y-4">
               <Field label="Email" type="email" value={form.email} onChange={(v) => setForm({...form, email: v})} required />
               <Field label="Password" type="password" value={form.password} onChange={(v) => setForm({...form, password: v})} required />
+              <div className="flex justify-end">
+                <Link href="/forgot-password" className="text-xs text-red-400 hover:text-red-300">Forgot password?</Link>
+              </div>
               <button type="submit" disabled={loading} className="w-full btn-premium px-6 py-3.5 rounded-full gradient-crimson glow-crimson-sm flex items-center justify-center gap-2 disabled:opacity-50">
                 {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <>Sign In <ArrowRight className="w-4 h-4" /></>}
               </button>

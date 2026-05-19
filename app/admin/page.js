@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare } from 'lucide-react';
+import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 
@@ -17,6 +17,7 @@ export default function Admin() {
   const [users, setUsers] = useState([]);
   const [convos, setConvos] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [confirm, setConfirm] = useState(null); // { type, id, label, onConfirm }
 
   useEffect(() => {
     const t = localStorage.getItem('mome_token');
@@ -27,26 +28,55 @@ export default function Admin() {
     setToken(t); setUser(parsed);
   }, [router]);
 
-  useEffect(() => {
+  const headers = () => ({ Authorization: `Bearer ${token}` });
+
+  const loadAll = async () => {
     if (!token) return;
-    const headers = { Authorization: `Bearer ${token}` };
-    Promise.all([
-      fetch('/api/admin/stats', { headers }).then(r => r.json()),
-      fetch('/api/admin/submissions', { headers }).then(r => r.json()),
-      fetch('/api/admin/users', { headers }).then(r => r.json()),
-      fetch('/api/admin/conversations', { headers }).then(r => r.json()),
-    ]).then(([s, sub, us, c]) => {
-      setStats(s); setSubmissions(sub.items || []); setUsers(us.items || []); setConvos(c.items || []); setLoading(false);
-    }).catch(() => { setLoading(false); toast.error('Failed to load data'); });
-  }, [token]);
+    const [s, sub, us, c] = await Promise.all([
+      fetch('/api/admin/stats', { headers: headers() }).then(r => r.json()),
+      fetch('/api/admin/submissions', { headers: headers() }).then(r => r.json()),
+      fetch('/api/admin/users', { headers: headers() }).then(r => r.json()),
+      fetch('/api/admin/conversations', { headers: headers() }).then(r => r.json()),
+    ]);
+    setStats(s); setSubmissions(sub.items || []); setUsers(us.items || []); setConvos(c.items || []);
+    setLoading(false);
+  };
+
+  useEffect(() => { if (token) loadAll(); }, [token]);
 
   const changeRole = async (userId, role) => {
-    const res = await fetch('/api/admin/users/role', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ userId, role }) });
-    if (res.ok) {
-      toast.success('Role updated');
-      setUsers(users.map(u => u.id === userId ? { ...u, role } : u));
-    } else toast.error('Failed');
+    const res = await fetch('/api/admin/users/role', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers() }, body: JSON.stringify({ userId, role }) });
+    if (res.ok) { toast.success('Role updated'); setUsers(users.map(u => u.id === userId ? { ...u, role } : u)); }
+    else toast.error('Failed');
   };
+
+  const doDelete = async (url, onSuccess, label) => {
+    const res = await fetch(url, { method: 'DELETE', headers: headers() });
+    const data = await res.json();
+    if (res.ok) { toast.success(`${label} removed`); onSuccess(); loadAll(); }
+    else toast.error(data.error || 'Failed');
+  };
+
+  const deleteSubmission = (id) => setConfirm({
+    label: 'application',
+    detail: 'This submission will be permanently removed.',
+    onConfirm: () => doDelete(`/api/admin/submissions/${id}`, () => setSubmissions(submissions.filter(s => s.id !== id)), 'Application'),
+  });
+  const deleteUser = (id, name) => setConfirm({
+    label: `user "${name}"`,
+    detail: 'This account will be permanently removed. The user will lose access immediately.',
+    onConfirm: () => doDelete(`/api/admin/users/${id}`, () => setUsers(users.filter(u => u.id !== id)), 'User'),
+  });
+  const deleteConvo = (id) => setConfirm({
+    label: 'conversation',
+    detail: 'This AI conversation log will be permanently removed.',
+    onConfirm: () => doDelete(`/api/admin/conversations/${id}`, () => setConvos(convos.filter(c => c.id !== id)), 'Conversation'),
+  });
+  const clearAllConvos = () => setConfirm({
+    label: 'ALL conversations',
+    detail: `This will permanently delete all ${convos.length} AI conversation logs.`,
+    onConfirm: () => doDelete('/api/admin/conversations', () => setConvos([]), 'All conversations'),
+  });
 
   if (!user) return null;
 
@@ -75,13 +105,12 @@ export default function Admin() {
             <div className="flex items-center justify-center py-32"><Loader2 className="w-8 h-8 animate-spin text-red-400" /></div>
           ) : (
             <>
-              {/* Tabs */}
               <div className="flex flex-wrap gap-2 mb-8 border-b border-white/5 pb-4">
                 {[
                   { id: 'overview', label: 'Overview', icon: Sparkles },
-                  { id: 'submissions', label: `Submissions (${submissions.length})`, icon: FileText },
+                  { id: 'submissions', label: `Applications (${submissions.length})`, icon: FileText },
                   { id: 'users', label: `Users (${users.length})`, icon: Users },
-                  { id: 'ai', label: `AI Conversations (${convos.length})`, icon: MessageSquare },
+                  { id: 'ai', label: `AI Chats (${convos.length})`, icon: MessageSquare },
                 ].map(t => (
                   <button key={t.id} onClick={() => setTab(t.id)} className={`px-4 py-2 rounded-full text-sm flex items-center gap-2 transition ${tab === t.id ? 'gradient-crimson text-white' : 'glass border border-white/10 text-white/70 hover:border-red-500/30'}`}>
                     <t.icon className="w-4 h-4" /> {t.label}
@@ -92,13 +121,13 @@ export default function Admin() {
               {tab === 'overview' && stats && (
                 <div className="grid md:grid-cols-4 gap-5">
                   <StatCard icon={Users} label="Total Users" value={stats.users} />
-                  <StatCard icon={FileText} label="Form Submissions" value={stats.submissions} />
+                  <StatCard icon={FileText} label="Applications" value={stats.submissions} />
                   <StatCard icon={MessageSquare} label="AI Conversations" value={stats.conversations} />
                   <StatCard icon={Sparkles} label="Active Roles" value={3} />
                   <div className="md:col-span-4 glass p-8 rounded-2xl border border-white/5">
-                    <h3 className="font-serif text-xl mb-4">Submissions by Type</h3>
+                    <h3 className="font-serif text-xl mb-4">Applications by Type</h3>
                     <div className="grid md:grid-cols-3 gap-4">
-                      {(stats.byType || []).map((b, i) => (
+                      {(stats.byType || []).length === 0 ? <div className="text-white/40 text-sm">No applications yet.</div> : (stats.byType || []).map((b, i) => (
                         <div key={i} className="p-5 rounded-xl bg-white/5 border border-white/10">
                           <div className="text-xs tracking-[0.2em] text-red-400 uppercase mb-2">{b._id}</div>
                           <div className="font-serif text-4xl gradient-text-metal">{b.count}</div>
@@ -112,19 +141,24 @@ export default function Admin() {
               {tab === 'submissions' && (
                 <div className="space-y-3">
                   {submissions.length === 0 ? <Empty /> : submissions.map(s => (
-                    <div key={s.id} className="glass p-6 rounded-2xl border border-white/5">
+                    <div key={s.id} className="glass p-6 rounded-2xl border border-white/5 group">
                       <div className="flex items-center justify-between mb-3">
                         <div className="flex items-center gap-3">
                           <span className="px-3 py-1 rounded-full text-[10px] tracking-[0.2em] uppercase gradient-crimson text-white">{s.type}</span>
                           <span className="text-white/50 text-xs">{new Date(s.createdAt).toLocaleString()}</span>
                         </div>
-                        <span className="text-xs text-white/40">{s.id.slice(0, 8)}</span>
+                        <div className="flex items-center gap-3">
+                          <span className="text-xs text-white/40">{s.id.slice(0, 8)}</span>
+                          <button onClick={() => deleteSubmission(s.id)} className="opacity-60 hover:opacity-100 hover:text-red-400 transition p-2 rounded-lg hover:bg-red-500/10" aria-label="Delete">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
                       </div>
                       <div className="grid md:grid-cols-2 gap-3">
                         {Object.entries(s.data || {}).map(([k, v]) => (
                           <div key={k}>
                             <div className="text-[10px] tracking-[0.2em] text-white/40 uppercase">{k}</div>
-                            <div className="text-white/85 text-sm">{String(v || '—')}</div>
+                            <div className="text-white/85 text-sm break-words">{String(v || '—')}</div>
                           </div>
                         ))}
                       </div>
@@ -135,63 +169,111 @@ export default function Admin() {
 
               {tab === 'users' && (
                 <div className="glass rounded-2xl border border-white/5 overflow-hidden">
-                  <table className="w-full text-sm">
-                    <thead className="bg-white/5">
-                      <tr className="text-left">
-                        <th className="p-4 text-xs tracking-[0.2em] text-white/50 uppercase">User</th>
-                        <th className="p-4 text-xs tracking-[0.2em] text-white/50 uppercase">Email</th>
-                        <th className="p-4 text-xs tracking-[0.2em] text-white/50 uppercase">Role</th>
-                        <th className="p-4 text-xs tracking-[0.2em] text-white/50 uppercase">Joined</th>
-                        <th className="p-4"></th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {users.length === 0 ? <tr><td colSpan="5" className="p-8"><Empty /></td></tr> : users.map(u => (
-                        <tr key={u.id} className="border-t border-white/5">
-                          <td className="p-4 flex items-center gap-3">
-                            <div className="w-8 h-8 rounded-full gradient-crimson flex items-center justify-center text-xs font-bold">{u.name?.[0]?.toUpperCase()}</div>
-                            {u.name}
-                          </td>
-                          <td className="p-4 text-white/70">{u.email}</td>
-                          <td className="p-4"><RoleBadge role={u.role} /></td>
-                          <td className="p-4 text-white/50 text-xs">{new Date(u.createdAt).toLocaleDateString()}</td>
-                          <td className="p-4">
-                            <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value)} className="bg-black border border-white/10 rounded-lg px-2 py-1 text-xs">
-                              <option value="student">Student</option>
-                              <option value="teacher">Teacher</option>
-                              <option value="super_admin">Super Admin</option>
-                            </select>
-                          </td>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm min-w-[700px]">
+                      <thead className="bg-white/5">
+                        <tr className="text-left">
+                          <th className="p-4 text-xs tracking-[0.2em] text-white/50 uppercase">User</th>
+                          <th className="p-4 text-xs tracking-[0.2em] text-white/50 uppercase">Email</th>
+                          <th className="p-4 text-xs tracking-[0.2em] text-white/50 uppercase">Role</th>
+                          <th className="p-4 text-xs tracking-[0.2em] text-white/50 uppercase">Joined</th>
+                          <th className="p-4 text-xs tracking-[0.2em] text-white/50 uppercase">Actions</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody>
+                        {users.length === 0 ? <tr><td colSpan="5" className="p-8"><Empty /></td></tr> : users.map(u => (
+                          <tr key={u.id} className="border-t border-white/5">
+                            <td className="p-4">
+                              <div className="flex items-center gap-3">
+                                <div className="w-8 h-8 rounded-full gradient-crimson flex items-center justify-center text-xs font-bold">{u.name?.[0]?.toUpperCase()}</div>
+                                {u.name}
+                              </div>
+                            </td>
+                            <td className="p-4 text-white/70">{u.email}</td>
+                            <td className="p-4"><RoleBadge role={u.role} /></td>
+                            <td className="p-4 text-white/50 text-xs">{new Date(u.createdAt).toLocaleDateString()}</td>
+                            <td className="p-4">
+                              <div className="flex items-center gap-2">
+                                <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value)} className="bg-black border border-white/10 rounded-lg px-2 py-1 text-xs">
+                                  <option value="student">Student</option>
+                                  <option value="teacher">Teacher</option>
+                                  <option value="super_admin">Super Admin</option>
+                                </select>
+                                <button onClick={() => deleteUser(u.id, u.name)} disabled={u.id === user.id} className="opacity-60 hover:opacity-100 hover:text-red-400 disabled:opacity-20 disabled:cursor-not-allowed transition p-1.5 rounded-lg hover:bg-red-500/10" aria-label="Delete user">
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
               )}
 
               {tab === 'ai' && (
-                <div className="space-y-3">
-                  {convos.length === 0 ? <Empty /> : convos.map(c => (
-                    <div key={c.id} className="glass p-6 rounded-2xl border border-white/5">
-                      <div className="text-white/40 text-xs mb-3">{new Date(c.createdAt).toLocaleString()}</div>
-                      <div className="space-y-2">
-                        {(c.messages || []).slice(-3).map((m, i) => (
-                          <div key={i} className={`text-sm ${m.role === 'user' ? 'text-white' : 'text-red-300'}`}>
-                            <span className="text-[10px] tracking-[0.2em] uppercase opacity-50 mr-2">{m.role}</span>{m.content}
+                <>
+                  {convos.length > 0 && (
+                    <div className="flex justify-end mb-4">
+                      <button onClick={clearAllConvos} className="px-4 py-2 rounded-full glass border border-red-500/30 text-red-300 hover:bg-red-500/10 transition text-xs flex items-center gap-2">
+                        <Trash2 className="w-3.5 h-3.5" /> Clear All
+                      </button>
+                    </div>
+                  )}
+                  <div className="space-y-3">
+                    {convos.length === 0 ? <Empty /> : convos.map(c => (
+                      <div key={c.id} className="glass p-6 rounded-2xl border border-white/5">
+                        <div className="flex items-center justify-between mb-3">
+                          <div className="text-white/40 text-xs">{new Date(c.createdAt).toLocaleString()}</div>
+                          <button onClick={() => deleteConvo(c.id)} className="opacity-60 hover:opacity-100 hover:text-red-400 transition p-1.5 rounded-lg hover:bg-red-500/10" aria-label="Delete">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <div className="space-y-2">
+                          {(c.messages || []).slice(-3).map((m, i) => (
+                            <div key={i} className={`text-sm ${m.role === 'user' ? 'text-white' : 'text-red-300'}`}>
+                              <span className="text-[10px] tracking-[0.2em] uppercase opacity-50 mr-2">{m.role}</span>{m.content}
+                            </div>
+                          ))}
+                          <div className="text-sm text-red-300 border-l-2 border-red-500/40 pl-3 mt-2">
+                            <span className="text-[10px] tracking-[0.2em] uppercase opacity-50 mr-2">AI</span>{c.reply}
                           </div>
-                        ))}
-                        <div className="text-sm text-red-300 border-l-2 border-red-500/40 pl-3 mt-2">
-                          <span className="text-[10px] tracking-[0.2em] uppercase opacity-50 mr-2">AI</span>{c.reply}
                         </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                </>
               )}
             </>
           )}
         </div>
       </section>
+
+      {/* Confirmation modal */}
+      {confirm && (
+        <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={() => setConfirm(null)}>
+          <motion.div
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            onClick={(e) => e.stopPropagation()}
+            className="glass-strong rounded-2xl border border-red-500/30 max-w-md w-full p-8"
+          >
+            <div className="w-14 h-14 rounded-full bg-red-500/10 border border-red-500/30 flex items-center justify-center mb-5">
+              <AlertTriangle className="w-7 h-7 text-red-400" />
+            </div>
+            <h3 className="font-serif text-2xl mb-2">Delete {confirm.label}?</h3>
+            <p className="text-white/60 text-sm mb-8">{confirm.detail} This action cannot be undone.</p>
+            <div className="flex gap-3 justify-end">
+              <button onClick={() => setConfirm(null)} className="px-5 py-2.5 rounded-full glass border border-white/10 hover:border-white/30 text-sm transition">Cancel</button>
+              <button onClick={() => { confirm.onConfirm(); setConfirm(null); }} className="px-5 py-2.5 rounded-full gradient-crimson glow-crimson-sm text-sm flex items-center gap-2">
+                <Trash2 className="w-4 h-4" /> Delete
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+
       <Footer />
     </div>
   );
@@ -200,9 +282,7 @@ export default function Admin() {
 function StatCard({ icon: Icon, label, value }) {
   return (
     <div className="glass p-6 rounded-2xl border border-white/5 hover:border-red-500/30 transition">
-      <div className="flex items-center justify-between mb-3">
-        <Icon className="w-5 h-5 text-red-400" />
-      </div>
+      <div className="flex items-center justify-between mb-3"><Icon className="w-5 h-5 text-red-400" /></div>
       <div className="font-serif text-4xl gradient-text-metal">{value}</div>
       <div className="text-xs tracking-[0.2em] text-white/50 uppercase mt-1">{label}</div>
     </div>

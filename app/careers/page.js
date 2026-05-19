@@ -4,7 +4,6 @@ import { motion } from 'framer-motion';
 import { toast } from 'sonner';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import AIAssistant from '@/components/AIAssistant';
 import { Mic, Users, GraduationCap, Sparkles, ArrowRight, Loader2 } from 'lucide-react';
 
 const roles = [
@@ -98,7 +97,7 @@ export default function Careers() {
         </div>
       </section>
       <Footer />
-      <AIAssistant />
+
     </div>
   );
 }

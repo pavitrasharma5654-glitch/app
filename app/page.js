@@ -4,7 +4,6 @@ import { motion } from 'framer-motion';
 import { ArrowRight, Sparkles, GraduationCap, Building2, Users, Brain, Star } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import AIAssistant from '@/components/AIAssistant';
 
 const pillars = [
   { icon: Brain, title: 'AI Awareness', desc: 'Tomorrow\'s literacy. Today.' },
@@ -173,7 +172,7 @@ export default function Home() {
       </section>
 
       <Footer />
-      <AIAssistant />
+
     </div>
   );
 }

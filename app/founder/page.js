@@ -3,7 +3,6 @@ import { motion } from 'framer-motion';
 import Image from 'next/image';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import AIAssistant from '@/components/AIAssistant';
 import { Drama, BookOpen, Rocket, Eye } from 'lucide-react';
 
 const roles = [
@@ -79,7 +78,7 @@ export default function Founder() {
       </section>
 
       <Footer />
-      <AIAssistant />
+
     </div>
   );
 }

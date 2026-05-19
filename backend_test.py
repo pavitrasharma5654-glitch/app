@@ -1,705 +1,653 @@
 #!/usr/bin/env python3
 """
-Comprehensive backend API test for MØMÉ platform
-Tests all endpoints as specified in the review request
+Phase 3 Backend Testing for MØMÉ Platform
+Tests new DELETE endpoints and password reset flow
 """
 
 import requests
 import json
-import random
-import string
+import time
 from datetime import datetime
 
-# Load base URL from .env
+# Base URL from .env
 BASE_URL = "https://next-education-hub.preview.emergentagent.com/api"
 
-def random_email():
-    """Generate random email for testing"""
-    rand = ''.join(random.choices(string.ascii_lowercase + string.digits, k=8))
-    return f"test_{rand}@example.com"
+# Super admin credentials
+SUPER_ADMIN_EMAIL = "pavitrasharma5654@gmail.com"
+SUPER_ADMIN_PASSWORD = "Pavi@2009"
 
-def print_test(name, passed, details=""):
-    """Print test result"""
+# Test results
+results = []
+
+def log_test(name, passed, details=""):
+    """Log test result"""
     status = "✅ PASS" if passed else "❌ FAIL"
-    print(f"\n{status}: {name}")
+    results.append({"name": name, "passed": passed, "details": details})
+    print(f"{status}: {name}")
     if details:
-        print(f"  Details: {details}")
+        print(f"   Details: {details}")
 
-def test_ai_chat():
-    """Test AI Chat endpoint"""
-    print("\n" + "="*60)
-    print("TEST 1: AI CHAT - POST /api/ai/chat")
-    print("="*60)
+def test_phase3_endpoints():
+    """Test all Phase 3 endpoints"""
+    
+    print("\n" + "="*80)
+    print("PHASE 3 BACKEND TESTING - MØMÉ PLATFORM")
+    print("="*80 + "\n")
+    
+    # ========== STEP 1: Super Admin Login ==========
+    print("\n[1] Super Admin Login")
+    print("-" * 40)
     
     try:
-        url = f"{BASE_URL}/ai/chat"
-        payload = {
-            "messages": [
-                {"role": "user", "content": "What is FSME and its pricing?"}
-            ]
-        }
-        
-        response = requests.post(url, json=payload, timeout=30)
-        print(f"Status: {response.status_code}")
+        response = requests.post(
+            f"{BASE_URL}/auth/login",
+            json={"email": SUPER_ADMIN_EMAIL, "password": SUPER_ADMIN_PASSWORD},
+            timeout=10
+        )
         
         if response.status_code == 200:
             data = response.json()
-            reply = data.get('reply', '')
-            print(f"Reply preview: {reply[:200]}...")
+            admin_token = data.get("token")
+            admin_user = data.get("user", {})
+            log_test("Super admin login", True, f"Role: {admin_user.get('role')}, Token obtained")
+            admin_headers = {"Authorization": f"Bearer {admin_token}"}
+            admin_user_id = admin_user.get("id")
+        else:
+            log_test("Super admin login", False, f"Status {response.status_code}: {response.text}")
+            print("\n❌ Cannot proceed without admin token. Exiting.")
+            return
+    except Exception as e:
+        log_test("Super admin login", False, f"Exception: {str(e)}")
+        print("\n❌ Cannot proceed without admin token. Exiting.")
+        return
+    
+    # ========== STEP 2: Create a Student User for Testing ==========
+    print("\n[2] Create Test Student User")
+    print("-" * 40)
+    
+    student_email = f"teststudent_{int(time.time())}@example.com"
+    student_password = "student123"
+    student_token = None
+    student_user_id = None
+    
+    try:
+        response = requests.post(
+            f"{BASE_URL}/auth/signup",
+            json={"name": "Test Student", "email": student_email, "password": student_password},
+            timeout=10
+        )
+        
+        if response.status_code == 200:
+            data = response.json()
+            student_token = data.get("token")
+            student_user = data.get("user", {})
+            student_user_id = student_user.get("id")
+            log_test("Create test student", True, f"Email: {student_email}, ID: {student_user_id}")
+            student_headers = {"Authorization": f"Bearer {student_token}"}
+        else:
+            log_test("Create test student", False, f"Status {response.status_code}: {response.text}")
+            student_headers = {}
+    except Exception as e:
+        log_test("Create test student", False, f"Exception: {str(e)}")
+        student_headers = {}
+    
+    # ========== STEP 3: Test DELETE Submission Endpoint ==========
+    print("\n[3] Test DELETE /api/admin/submissions/{id}")
+    print("-" * 40)
+    
+    # 3.1: Create a submission first
+    submission_id = None
+    try:
+        response = requests.post(
+            f"{BASE_URL}/forms/contact",
+            json={"name": "Test User", "email": "test@example.com", "message": "Test message for deletion"},
+            timeout=10
+        )
+        
+        if response.status_code == 200:
+            data = response.json()
+            submission_id = data.get("id")
+            log_test("Create test submission", True, f"Submission ID: {submission_id}")
+        else:
+            log_test("Create test submission", False, f"Status {response.status_code}: {response.text}")
+    except Exception as e:
+        log_test("Create test submission", False, f"Exception: {str(e)}")
+    
+    # 3.2: Delete the submission with admin token
+    if submission_id:
+        try:
+            response = requests.delete(
+                f"{BASE_URL}/admin/submissions/{submission_id}",
+                headers=admin_headers,
+                timeout=10
+            )
             
-            # Check if reply mentions key terms
-            reply_lower = reply.lower()
-            has_fsme = 'fsme' in reply_lower or 'future skills' in reply_lower
-            has_pricing = '1000' in reply or '₹' in reply or 'pricing' in reply_lower
-            has_pillars = 'pillar' in reply_lower or 'leadership' in reply_lower or 'entrepreneurship' in reply_lower
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("success") and data.get("deleted") == 1:
+                    log_test("DELETE submission (first time)", True, f"Deleted count: {data.get('deleted')}")
+                else:
+                    log_test("DELETE submission (first time)", False, f"Unexpected response: {data}")
+            else:
+                log_test("DELETE submission (first time)", False, f"Status {response.status_code}: {response.text}")
+        except Exception as e:
+            log_test("DELETE submission (first time)", False, f"Exception: {str(e)}")
+        
+        # 3.3: Delete same submission again (should return deleted: 0)
+        try:
+            response = requests.delete(
+                f"{BASE_URL}/admin/submissions/{submission_id}",
+                headers=admin_headers,
+                timeout=10
+            )
             
-            if has_fsme and has_pricing:
-                print_test("AI Chat returns relevant FSME info with pricing", True, f"FSME: {has_fsme}, Pricing: {has_pricing}, Pillars: {has_pillars}")
-                return True
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("success") and data.get("deleted") == 0:
+                    log_test("DELETE submission (second time)", True, f"Deleted count: {data.get('deleted')} (expected 0)")
+                else:
+                    log_test("DELETE submission (second time)", False, f"Unexpected response: {data}")
             else:
-                print_test("AI Chat response missing key info", False, f"FSME: {has_fsme}, Pricing: {has_pricing}")
-                return False
+                log_test("DELETE submission (second time)", False, f"Status {response.status_code}: {response.text}")
+        except Exception as e:
+            log_test("DELETE submission (second time)", False, f"Exception: {str(e)}")
+    
+    # 3.4: Delete without auth (should return 401)
+    try:
+        response = requests.delete(
+            f"{BASE_URL}/admin/submissions/dummy_id",
+            timeout=10
+        )
+        
+        if response.status_code == 401:
+            log_test("DELETE submission without auth", True, "Correctly returned 401")
         else:
-            print_test("AI Chat endpoint", False, f"Expected 200, got {response.status_code}: {response.text}")
-            return False
+            log_test("DELETE submission without auth", False, f"Expected 401, got {response.status_code}")
+    except Exception as e:
+        log_test("DELETE submission without auth", False, f"Exception: {str(e)}")
+    
+    # 3.5: Delete with student token (should return 403)
+    if student_token:
+        try:
+            response = requests.delete(
+                f"{BASE_URL}/admin/submissions/dummy_id",
+                headers=student_headers,
+                timeout=10
+            )
             
-    except Exception as e:
-        print_test("AI Chat endpoint", False, f"Exception: {str(e)}")
-        return False
-
-def test_auth_signup():
-    """Test Auth Signup endpoint with multiple scenarios"""
-    print("\n" + "="*60)
-    print("TEST 2: AUTH SIGNUP - POST /api/auth/signup")
-    print("="*60)
+            if response.status_code == 403:
+                log_test("DELETE submission with student token", True, "Correctly returned 403")
+            else:
+                log_test("DELETE submission with student token", False, f"Expected 403, got {response.status_code}")
+        except Exception as e:
+            log_test("DELETE submission with student token", False, f"Exception: {str(e)}")
     
-    results = []
+    # ========== STEP 4: Test DELETE Single AI Conversation ==========
+    print("\n[4] Test DELETE /api/admin/conversations/{id}")
+    print("-" * 40)
     
-    # Test A: Regular user signup
+    # 4.1: Create an AI conversation
+    conversation_id = None
     try:
-        url = f"{BASE_URL}/auth/signup"
-        email = random_email()
-        payload = {
-            "name": "Test Student",
-            "email": email,
-            "password": "test123"
-        }
+        response = requests.post(
+            f"{BASE_URL}/ai/chat",
+            json={"messages": [{"role": "user", "content": "test conversation for deletion"}]},
+            timeout=15
+        )
         
-        response = requests.post(url, json=payload, timeout=10)
-        print(f"\nTest A - Regular user: Status {response.status_code}")
+        if response.status_code == 200:
+            log_test("Create test AI conversation", True, "AI conversation created")
+            
+            # Get the latest conversation ID
+            time.sleep(1)  # Brief pause to ensure DB write
+            response = requests.get(
+                f"{BASE_URL}/admin/conversations",
+                headers=admin_headers,
+                timeout=10
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                items = data.get("items", [])
+                if items:
+                    conversation_id = items[0].get("id")
+                    log_test("Get conversation ID", True, f"Conversation ID: {conversation_id}")
+                else:
+                    log_test("Get conversation ID", False, "No conversations found")
+            else:
+                log_test("Get conversation ID", False, f"Status {response.status_code}")
+        else:
+            log_test("Create test AI conversation", False, f"Status {response.status_code}: {response.text}")
+    except Exception as e:
+        log_test("Create test AI conversation", False, f"Exception: {str(e)}")
+    
+    # 4.2: Delete the conversation
+    if conversation_id:
+        try:
+            response = requests.delete(
+                f"{BASE_URL}/admin/conversations/{conversation_id}",
+                headers=admin_headers,
+                timeout=10
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("success") and data.get("deleted") == 1:
+                    log_test("DELETE single conversation", True, f"Deleted count: {data.get('deleted')}")
+                else:
+                    log_test("DELETE single conversation", False, f"Unexpected response: {data}")
+            else:
+                log_test("DELETE single conversation", False, f"Status {response.status_code}: {response.text}")
+        except Exception as e:
+            log_test("DELETE single conversation", False, f"Exception: {str(e)}")
+    
+    # ========== STEP 5: Test DELETE All AI Conversations ==========
+    print("\n[5] Test DELETE /api/admin/conversations (all)")
+    print("-" * 40)
+    
+    # 5.1: Create 2 conversations
+    created_count = 0
+    for i in range(2):
+        try:
+            response = requests.post(
+                f"{BASE_URL}/ai/chat",
+                json={"messages": [{"role": "user", "content": f"test conversation {i+1} for bulk deletion"}]},
+                timeout=15
+            )
+            
+            if response.status_code == 200:
+                created_count += 1
+        except Exception as e:
+            print(f"   Error creating conversation {i+1}: {str(e)}")
+    
+    log_test("Create 2 test conversations", created_count >= 2, f"Created {created_count} conversations")
+    
+    # 5.2: Delete all conversations
+    try:
+        time.sleep(1)  # Brief pause
+        response = requests.delete(
+            f"{BASE_URL}/admin/conversations",
+            headers=admin_headers,
+            timeout=10
+        )
         
         if response.status_code == 200:
             data = response.json()
-            if 'token' in data and 'user' in data and data['user'].get('role') == 'student':
-                print_test("Signup regular user (student role)", True, f"Email: {email}, Role: {data['user']['role']}")
-                results.append(True)
-                # Save for later tests
-                global test_student_id, test_student_token
-                test_student_id = data['user']['id']
-                test_student_token = data['token']
+            deleted_count = data.get("deleted", 0)
+            if data.get("success") and deleted_count >= 2:
+                log_test("DELETE all conversations", True, f"Deleted count: {deleted_count}")
             else:
-                print_test("Signup regular user", False, f"Missing token/user or wrong role: {data}")
-                results.append(False)
+                log_test("DELETE all conversations", False, f"Expected deleted >= 2, got {deleted_count}")
         else:
-            print_test("Signup regular user", False, f"Expected 200, got {response.status_code}: {response.text}")
-            results.append(False)
+            log_test("DELETE all conversations", False, f"Status {response.status_code}: {response.text}")
     except Exception as e:
-        print_test("Signup regular user", False, f"Exception: {str(e)}")
-        results.append(False)
+        log_test("DELETE all conversations", False, f"Exception: {str(e)}")
     
-    # Test B: Super admin email (may already exist)
+    # 5.3: Verify conversations list is empty
     try:
-        url = f"{BASE_URL}/auth/signup"
-        payload = {
-            "name": "Pavitra Sharma",
-            "email": "pavitrasharma5654@gmail.com",
-            "password": "Pavi@2009"
-        }
+        response = requests.get(
+            f"{BASE_URL}/admin/conversations",
+            headers=admin_headers,
+            timeout=10
+        )
         
-        response = requests.post(url, json=payload, timeout=10)
-        print(f"\nTest B - Super admin email: Status {response.status_code}")
+        if response.status_code == 200:
+            data = response.json()
+            items = data.get("items", [])
+            if len(items) == 0:
+                log_test("Verify conversations empty", True, "Conversations list is empty")
+            else:
+                log_test("Verify conversations empty", False, f"Found {len(items)} conversations, expected 0")
+        else:
+            log_test("Verify conversations empty", False, f"Status {response.status_code}")
+    except Exception as e:
+        log_test("Verify conversations empty", False, f"Exception: {str(e)}")
+    
+    # ========== STEP 6: Test DELETE User ==========
+    print("\n[6] Test DELETE /api/admin/users/{id}")
+    print("-" * 40)
+    
+    # 6.1: Create a new test user for deletion
+    delete_test_email = f"deletetest_{int(time.time())}@example.com"
+    delete_test_user_id = None
+    
+    try:
+        response = requests.post(
+            f"{BASE_URL}/auth/signup",
+            json={"name": "Delete Test User", "email": delete_test_email, "password": "delete123"},
+            timeout=10
+        )
+        
+        if response.status_code == 200:
+            data = response.json()
+            delete_test_user_id = data.get("user", {}).get("id")
+            log_test("Create user for deletion test", True, f"User ID: {delete_test_user_id}")
+        else:
+            log_test("Create user for deletion test", False, f"Status {response.status_code}")
+    except Exception as e:
+        log_test("Create user for deletion test", False, f"Exception: {str(e)}")
+    
+    # 6.2: Delete the test user
+    if delete_test_user_id:
+        try:
+            response = requests.delete(
+                f"{BASE_URL}/admin/users/{delete_test_user_id}",
+                headers=admin_headers,
+                timeout=10
+            )
+            
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("success") and data.get("deleted") == 1:
+                    log_test("DELETE user", True, f"Deleted count: {data.get('deleted')}")
+                else:
+                    log_test("DELETE user", False, f"Unexpected response: {data}")
+            else:
+                log_test("DELETE user", False, f"Status {response.status_code}: {response.text}")
+        except Exception as e:
+            log_test("DELETE user", False, f"Exception: {str(e)}")
+    
+    # 6.3: Try to delete admin's own account (should return 400)
+    try:
+        response = requests.delete(
+            f"{BASE_URL}/admin/users/{admin_user_id}",
+            headers=admin_headers,
+            timeout=10
+        )
         
         if response.status_code == 400:
             data = response.json()
-            if 'already exists' in data.get('error', '').lower():
-                print_test("Signup super admin (already exists)", True, "Correctly returns 400 for existing email")
-                results.append(True)
+            if "cannot delete your own account" in data.get("error", "").lower():
+                log_test("DELETE own account (should fail)", True, "Correctly prevented self-deletion")
             else:
-                print_test("Signup super admin", False, f"Wrong error message: {data}")
-                results.append(False)
-        elif response.status_code == 200:
-            # If it doesn't exist yet, that's also OK
+                log_test("DELETE own account (should fail)", False, f"Wrong error message: {data.get('error')}")
+        else:
+            log_test("DELETE own account (should fail)", False, f"Expected 400, got {response.status_code}")
+    except Exception as e:
+        log_test("DELETE own account (should fail)", False, f"Exception: {str(e)}")
+    
+    # 6.4: Try to delete super admin account (should return 400)
+    # First get the super admin user ID
+    super_admin_user_id = None
+    try:
+        response = requests.get(
+            f"{BASE_URL}/admin/users",
+            headers=admin_headers,
+            timeout=10
+        )
+        
+        if response.status_code == 200:
             data = response.json()
-            if data['user'].get('role') == 'super_admin':
-                print_test("Signup super admin (new)", True, "Created with super_admin role")
-                results.append(True)
+            users = data.get("items", [])
+            for user in users:
+                if user.get("email") == SUPER_ADMIN_EMAIL.lower():
+                    super_admin_user_id = user.get("id")
+                    break
+            
+            if super_admin_user_id:
+                response = requests.delete(
+                    f"{BASE_URL}/admin/users/{super_admin_user_id}",
+                    headers=admin_headers,
+                    timeout=10
+                )
+                
+                if response.status_code == 400:
+                    data = response.json()
+                    if "cannot delete the founder super admin account" in data.get("error", "").lower():
+                        log_test("DELETE founder super admin (should fail)", True, "Correctly prevented founder deletion")
+                    else:
+                        log_test("DELETE founder super admin (should fail)", False, f"Wrong error: {data.get('error')}")
+                else:
+                    log_test("DELETE founder super admin (should fail)", False, f"Expected 400, got {response.status_code}")
             else:
-                print_test("Signup super admin", False, f"Wrong role: {data['user'].get('role')}")
-                results.append(False)
+                log_test("DELETE founder super admin (should fail)", False, "Could not find super admin user ID")
         else:
-            print_test("Signup super admin", False, f"Unexpected status {response.status_code}: {response.text}")
-            results.append(False)
+            log_test("DELETE founder super admin (should fail)", False, f"Could not get users list: {response.status_code}")
     except Exception as e:
-        print_test("Signup super admin", False, f"Exception: {str(e)}")
-        results.append(False)
+        log_test("DELETE founder super admin (should fail)", False, f"Exception: {str(e)}")
     
-    # Test C: Duplicate email
+    # ========== STEP 7: Test Forgot Password Flow ==========
+    print("\n[7] Test POST /api/auth/forgot-password")
+    print("-" * 40)
+    
+    # 7.1: Valid email (super admin)
     try:
-        url = f"{BASE_URL}/auth/signup"
-        email = random_email()
-        payload = {
-            "name": "First User",
-            "email": email,
-            "password": "test123"
-        }
+        response = requests.post(
+            f"{BASE_URL}/auth/forgot-password",
+            json={"email": SUPER_ADMIN_EMAIL},
+            timeout=10
+        )
         
-        # First signup
-        response1 = requests.post(url, json=payload, timeout=10)
-        # Second signup with same email
-        response2 = requests.post(url, json=payload, timeout=10)
-        
-        print(f"\nTest C - Duplicate email: First {response1.status_code}, Second {response2.status_code}")
-        
-        if response1.status_code == 200 and response2.status_code == 400:
-            data2 = response2.json()
-            if 'already exists' in data2.get('error', '').lower():
-                print_test("Signup duplicate email", True, "Second signup correctly rejected")
-                results.append(True)
+        if response.status_code == 200:
+            data = response.json()
+            if data.get("success"):
+                log_test("Forgot password (valid email)", True, f"Message: {data.get('message')}")
             else:
-                print_test("Signup duplicate email", False, f"Wrong error: {data2}")
-                results.append(False)
+                log_test("Forgot password (valid email)", False, f"Unexpected response: {data}")
         else:
-            print_test("Signup duplicate email", False, f"Expected 200 then 400, got {response1.status_code} then {response2.status_code}")
-            results.append(False)
+            log_test("Forgot password (valid email)", False, f"Status {response.status_code}: {response.text}")
     except Exception as e:
-        print_test("Signup duplicate email", False, f"Exception: {str(e)}")
-        results.append(False)
+        log_test("Forgot password (valid email)", False, f"Exception: {str(e)}")
     
-    # Test D: Missing fields
+    # 7.2: Non-existent email (should still return 200 to prevent enumeration)
     try:
-        url = f"{BASE_URL}/auth/signup"
-        payload = {"email": "x@x.com"}
+        response = requests.post(
+            f"{BASE_URL}/auth/forgot-password",
+            json={"email": "nonexistent@example.com"},
+            timeout=10
+        )
         
-        response = requests.post(url, json=payload, timeout=10)
-        print(f"\nTest D - Missing fields: Status {response.status_code}")
+        if response.status_code == 200:
+            data = response.json()
+            if data.get("success"):
+                log_test("Forgot password (non-existent email)", True, "Returns success (prevents enumeration)")
+            else:
+                log_test("Forgot password (non-existent email)", False, f"Unexpected response: {data}")
+        else:
+            log_test("Forgot password (non-existent email)", False, f"Expected 200, got {response.status_code}")
+    except Exception as e:
+        log_test("Forgot password (non-existent email)", False, f"Exception: {str(e)}")
+    
+    # 7.3: Missing email (should return 400)
+    try:
+        response = requests.post(
+            f"{BASE_URL}/auth/forgot-password",
+            json={},
+            timeout=10
+        )
         
         if response.status_code == 400:
-            print_test("Signup missing fields", True, "Correctly rejects missing name/password")
-            results.append(True)
+            log_test("Forgot password (missing email)", True, "Correctly returned 400")
         else:
-            print_test("Signup missing fields", False, f"Expected 400, got {response.status_code}")
-            results.append(False)
+            log_test("Forgot password (missing email)", False, f"Expected 400, got {response.status_code}")
     except Exception as e:
-        print_test("Signup missing fields", False, f"Exception: {str(e)}")
-        results.append(False)
+        log_test("Forgot password (missing email)", False, f"Exception: {str(e)}")
     
-    # Test E: Short password
+    # ========== STEP 8: Test Reset Password Flow ==========
+    print("\n[8] Test POST /api/auth/reset-password")
+    print("-" * 40)
+    
+    # 8.1: Invalid token (should return 400)
     try:
-        url = f"{BASE_URL}/auth/signup"
-        payload = {
-            "name": "Test",
-            "email": random_email(),
-            "password": "abc"
-        }
-        
-        response = requests.post(url, json=payload, timeout=10)
-        print(f"\nTest E - Short password: Status {response.status_code}")
+        response = requests.post(
+            f"{BASE_URL}/auth/reset-password",
+            json={"token": "invalid_token_12345", "password": "newpass123"},
+            timeout=10
+        )
         
         if response.status_code == 400:
             data = response.json()
-            if 'password' in data.get('error', '').lower():
-                print_test("Signup short password", True, "Correctly rejects password < 6 chars")
-                results.append(True)
+            if "invalid" in data.get("error", "").lower() or "expired" in data.get("error", "").lower():
+                log_test("Reset password (invalid token)", True, f"Error: {data.get('error')}")
             else:
-                print_test("Signup short password", False, f"Wrong error: {data}")
-                results.append(False)
+                log_test("Reset password (invalid token)", False, f"Wrong error message: {data.get('error')}")
         else:
-            print_test("Signup short password", False, f"Expected 400, got {response.status_code}")
-            results.append(False)
+            log_test("Reset password (invalid token)", False, f"Expected 400, got {response.status_code}")
     except Exception as e:
-        print_test("Signup short password", False, f"Exception: {str(e)}")
-        results.append(False)
+        log_test("Reset password (invalid token)", False, f"Exception: {str(e)}")
     
-    return all(results)
-
-def test_auth_login():
-    """Test Auth Login endpoint"""
-    print("\n" + "="*60)
-    print("TEST 3: AUTH LOGIN - POST /api/auth/login")
-    print("="*60)
-    
-    results = []
-    
-    # Test A: Super admin login
+    # 8.2: Short password (should return 400)
     try:
-        url = f"{BASE_URL}/auth/login"
-        payload = {
-            "email": "pavitrasharma5654@gmail.com",
-            "password": "Pavi@2009"
-        }
-        
-        response = requests.post(url, json=payload, timeout=10)
-        print(f"\nTest A - Super admin login: Status {response.status_code}")
-        
-        if response.status_code == 200:
-            data = response.json()
-            if 'token' in data and data.get('user', {}).get('role') == 'super_admin':
-                print_test("Login super admin", True, f"Token received, role: {data['user']['role']}")
-                results.append(True)
-                # Save token for admin tests
-                global super_admin_token
-                super_admin_token = data['token']
-            else:
-                print_test("Login super admin", False, f"Missing token or wrong role: {data}")
-                results.append(False)
-        else:
-            print_test("Login super admin", False, f"Expected 200, got {response.status_code}: {response.text}")
-            results.append(False)
-    except Exception as e:
-        print_test("Login super admin", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test B: Wrong password
-    try:
-        url = f"{BASE_URL}/auth/login"
-        payload = {
-            "email": "pavitrasharma5654@gmail.com",
-            "password": "wrong"
-        }
-        
-        response = requests.post(url, json=payload, timeout=10)
-        print(f"\nTest B - Wrong password: Status {response.status_code}")
-        
-        if response.status_code == 401:
-            print_test("Login wrong password", True, "Correctly rejects with 401")
-            results.append(True)
-        else:
-            print_test("Login wrong password", False, f"Expected 401, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Login wrong password", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test C: Unknown email
-    try:
-        url = f"{BASE_URL}/auth/login"
-        payload = {
-            "email": "noone@example.com",
-            "password": "anything"
-        }
-        
-        response = requests.post(url, json=payload, timeout=10)
-        print(f"\nTest C - Unknown email: Status {response.status_code}")
-        
-        if response.status_code == 401:
-            print_test("Login unknown email", True, "Correctly rejects with 401")
-            results.append(True)
-        else:
-            print_test("Login unknown email", False, f"Expected 401, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Login unknown email", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def test_auth_me():
-    """Test Auth Me endpoint"""
-    print("\n" + "="*60)
-    print("TEST 4: AUTH ME - GET /api/auth/me")
-    print("="*60)
-    
-    results = []
-    
-    # Test with super admin token
-    try:
-        url = f"{BASE_URL}/auth/me"
-        headers = {"Authorization": f"Bearer {super_admin_token}"}
-        
-        response = requests.get(url, headers=headers, timeout=10)
-        print(f"\nWith super admin token: Status {response.status_code}")
-        
-        if response.status_code == 200:
-            data = response.json()
-            if 'user' in data and 'id' in data['user'] and 'email' in data['user']:
-                print_test("Auth me with token", True, f"User: {data['user'].get('email')}, Role: {data['user'].get('role')}")
-                results.append(True)
-            else:
-                print_test("Auth me with token", False, f"Missing user data: {data}")
-                results.append(False)
-        else:
-            print_test("Auth me with token", False, f"Expected 200, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Auth me with token", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test without token
-    try:
-        url = f"{BASE_URL}/auth/me"
-        
-        response = requests.get(url, timeout=10)
-        print(f"\nWithout token: Status {response.status_code}")
-        
-        if response.status_code == 401:
-            print_test("Auth me without token", True, "Correctly rejects with 401")
-            results.append(True)
-        else:
-            print_test("Auth me without token", False, f"Expected 401, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Auth me without token", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def test_form_submissions():
-    """Test Form Submission endpoints"""
-    print("\n" + "="*60)
-    print("TEST 5: FORM SUBMISSIONS")
-    print("="*60)
-    
-    results = []
-    
-    # Test Contact Form
-    try:
-        url = f"{BASE_URL}/forms/contact"
-        payload = {
-            "name": "Auto Test",
-            "email": "autotest@example.com",
-            "phone": "+91 999",
-            "subject": "Auto",
-            "message": "Automated backend test"
-        }
-        
-        import time
-        start = time.time()
-        response = requests.post(url, json=payload, timeout=10)
-        elapsed = time.time() - start
-        
-        print(f"\nContact form: Status {response.status_code}, Time: {elapsed:.2f}s")
-        
-        if response.status_code == 200:
-            data = response.json()
-            if data.get('success') and 'id' in data and elapsed < 2:
-                print_test("Contact form submission", True, f"ID: {data['id']}, Time: {elapsed:.2f}s (fire-and-forget)")
-                results.append(True)
-            elif elapsed >= 2:
-                print_test("Contact form submission", False, f"Too slow: {elapsed:.2f}s (should be < 2s)")
-                results.append(False)
-            else:
-                print_test("Contact form submission", False, f"Missing success/id: {data}")
-                results.append(False)
-        else:
-            print_test("Contact form submission", False, f"Expected 200, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Contact form submission", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test Partnership Form
-    try:
-        url = f"{BASE_URL}/forms/partnership"
-        payload = {
-            "school": "Test School",
-            "name": "Principal",
-            "role": "Head",
-            "email": "school@test.com",
-            "phone": "123",
-            "students": "500",
-            "message": "Interested"
-        }
-        
-        start = time.time()
-        response = requests.post(url, json=payload, timeout=10)
-        elapsed = time.time() - start
-        
-        print(f"\nPartnership form: Status {response.status_code}, Time: {elapsed:.2f}s")
-        
-        if response.status_code == 200:
-            data = response.json()
-            if data.get('success') and 'id' in data and elapsed < 2:
-                print_test("Partnership form submission", True, f"ID: {data['id']}, Time: {elapsed:.2f}s")
-                results.append(True)
-            elif elapsed >= 2:
-                print_test("Partnership form submission", False, f"Too slow: {elapsed:.2f}s")
-                results.append(False)
-            else:
-                print_test("Partnership form submission", False, f"Missing success/id: {data}")
-                results.append(False)
-        else:
-            print_test("Partnership form submission", False, f"Expected 200, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Partnership form submission", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test Career Form
-    try:
-        url = f"{BASE_URL}/forms/career"
-        payload = {
-            "name": "Applicant",
-            "email": "app@test.com",
-            "phone": "999",
-            "role": "Educator",
-            "experience": "5",
-            "portfolio": "linkedin/x",
-            "message": "Passionate"
-        }
-        
-        start = time.time()
-        response = requests.post(url, json=payload, timeout=10)
-        elapsed = time.time() - start
-        
-        print(f"\nCareer form: Status {response.status_code}, Time: {elapsed:.2f}s")
-        
-        if response.status_code == 200:
-            data = response.json()
-            if data.get('success') and 'id' in data and elapsed < 2:
-                print_test("Career form submission", True, f"ID: {data['id']}, Time: {elapsed:.2f}s")
-                results.append(True)
-            elif elapsed >= 2:
-                print_test("Career form submission", False, f"Too slow: {elapsed:.2f}s")
-                results.append(False)
-            else:
-                print_test("Career form submission", False, f"Missing success/id: {data}")
-                results.append(False)
-        else:
-            print_test("Career form submission", False, f"Expected 200, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Career form submission", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    return all(results)
-
-def test_admin_endpoints():
-    """Test Admin endpoints"""
-    print("\n" + "="*60)
-    print("TEST 6: ADMIN ENDPOINTS")
-    print("="*60)
-    
-    results = []
-    
-    # Test GET /api/admin/stats
-    try:
-        url = f"{BASE_URL}/admin/stats"
-        headers = {"Authorization": f"Bearer {super_admin_token}"}
-        
-        response = requests.get(url, headers=headers, timeout=10)
-        print(f"\nGET /admin/stats: Status {response.status_code}")
-        
-        if response.status_code == 200:
-            data = response.json()
-            if 'users' in data and 'submissions' in data and 'conversations' in data:
-                print_test("Admin stats", True, f"Users: {data['users']}, Submissions: {data['submissions']}, Conversations: {data['conversations']}")
-                results.append(True)
-            else:
-                print_test("Admin stats", False, f"Missing fields: {data}")
-                results.append(False)
-        else:
-            print_test("Admin stats", False, f"Expected 200, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Admin stats", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test GET /api/admin/submissions
-    try:
-        url = f"{BASE_URL}/admin/submissions"
-        headers = {"Authorization": f"Bearer {super_admin_token}"}
-        
-        response = requests.get(url, headers=headers, timeout=10)
-        print(f"\nGET /admin/submissions: Status {response.status_code}")
-        
-        if response.status_code == 200:
-            data = response.json()
-            if 'items' in data and isinstance(data['items'], list):
-                print_test("Admin submissions", True, f"Found {len(data['items'])} submissions")
-                results.append(True)
-            else:
-                print_test("Admin submissions", False, f"Missing items array: {data}")
-                results.append(False)
-        else:
-            print_test("Admin submissions", False, f"Expected 200, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Admin submissions", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test GET /api/admin/users
-    try:
-        url = f"{BASE_URL}/admin/users"
-        headers = {"Authorization": f"Bearer {super_admin_token}"}
-        
-        response = requests.get(url, headers=headers, timeout=10)
-        print(f"\nGET /admin/users: Status {response.status_code}")
-        
-        if response.status_code == 200:
-            data = response.json()
-            if 'items' in data and isinstance(data['items'], list):
-                print_test("Admin users", True, f"Found {len(data['items'])} users")
-                results.append(True)
-            else:
-                print_test("Admin users", False, f"Missing items array: {data}")
-                results.append(False)
-        else:
-            print_test("Admin users", False, f"Expected 200, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Admin users", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test GET /api/admin/conversations
-    try:
-        url = f"{BASE_URL}/admin/conversations"
-        headers = {"Authorization": f"Bearer {super_admin_token}"}
-        
-        response = requests.get(url, headers=headers, timeout=10)
-        print(f"\nGET /admin/conversations: Status {response.status_code}")
-        
-        if response.status_code == 200:
-            data = response.json()
-            if 'items' in data and isinstance(data['items'], list):
-                print_test("Admin conversations", True, f"Found {len(data['items'])} conversations")
-                results.append(True)
-            else:
-                print_test("Admin conversations", False, f"Missing items array: {data}")
-                results.append(False)
-        else:
-            print_test("Admin conversations", False, f"Expected 200, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Admin conversations", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test POST /api/admin/users/role (valid role)
-    try:
-        url = f"{BASE_URL}/admin/users/role"
-        headers = {"Authorization": f"Bearer {super_admin_token}"}
-        payload = {
-            "userId": test_student_id,
-            "role": "teacher"
-        }
-        
-        response = requests.post(url, json=payload, headers=headers, timeout=10)
-        print(f"\nPOST /admin/users/role (teacher): Status {response.status_code}")
-        
-        if response.status_code == 200:
-            data = response.json()
-            if data.get('success'):
-                print_test("Admin role update (valid)", True, f"Changed user {test_student_id} to teacher")
-                results.append(True)
-            else:
-                print_test("Admin role update (valid)", False, f"Missing success: {data}")
-                results.append(False)
-        else:
-            print_test("Admin role update (valid)", False, f"Expected 200, got {response.status_code}")
-            results.append(False)
-    except Exception as e:
-        print_test("Admin role update (valid)", False, f"Exception: {str(e)}")
-        results.append(False)
-    
-    # Test POST /api/admin/users/role (invalid role)
-    try:
-        url = f"{BASE_URL}/admin/users/role"
-        headers = {"Authorization": f"Bearer {super_admin_token}"}
-        payload = {
-            "userId": test_student_id,
-            "role": "invalid"
-        }
-        
-        response = requests.post(url, json=payload, headers=headers, timeout=10)
-        print(f"\nPOST /admin/users/role (invalid): Status {response.status_code}")
+        response = requests.post(
+            f"{BASE_URL}/auth/reset-password",
+            json={"token": "some_token", "password": "abc"},
+            timeout=10
+        )
         
         if response.status_code == 400:
-            print_test("Admin role update (invalid role)", True, "Correctly rejects invalid role")
-            results.append(True)
+            data = response.json()
+            if "6 characters" in data.get("error", "").lower() or "at least 6" in data.get("error", "").lower():
+                log_test("Reset password (short password)", True, f"Error: {data.get('error')}")
+            else:
+                log_test("Reset password (short password)", False, f"Wrong error message: {data.get('error')}")
         else:
-            print_test("Admin role update (invalid role)", False, f"Expected 400, got {response.status_code}")
-            results.append(False)
+            log_test("Reset password (short password)", False, f"Expected 400, got {response.status_code}")
     except Exception as e:
-        print_test("Admin role update (invalid role)", False, f"Exception: {str(e)}")
-        results.append(False)
+        log_test("Reset password (short password)", False, f"Exception: {str(e)}")
     
-    # Test admin endpoint without token
+    # 8.3: Missing fields (should return 400)
     try:
-        url = f"{BASE_URL}/admin/stats"
+        response = requests.post(
+            f"{BASE_URL}/auth/reset-password",
+            json={},
+            timeout=10
+        )
         
-        response = requests.get(url, timeout=10)
-        print(f"\nGET /admin/stats (no token): Status {response.status_code}")
-        
-        if response.status_code == 401:
-            print_test("Admin endpoint without token", True, "Correctly rejects with 401")
-            results.append(True)
+        if response.status_code == 400:
+            log_test("Reset password (missing fields)", True, "Correctly returned 400")
         else:
-            print_test("Admin endpoint without token", False, f"Expected 401, got {response.status_code}")
-            results.append(False)
+            log_test("Reset password (missing fields)", False, f"Expected 400, got {response.status_code}")
     except Exception as e:
-        print_test("Admin endpoint without token", False, f"Exception: {str(e)}")
-        results.append(False)
+        log_test("Reset password (missing fields)", False, f"Exception: {str(e)}")
     
-    # Test admin endpoint with student token
+    # ========== STEP 9: Regression Tests - Existing Endpoints ==========
+    print("\n[9] Regression Tests - Existing Endpoints")
+    print("-" * 40)
+    
+    # 9.1: AI Chat
     try:
-        url = f"{BASE_URL}/admin/stats"
-        headers = {"Authorization": f"Bearer {test_student_token}"}
+        response = requests.post(
+            f"{BASE_URL}/ai/chat",
+            json={"messages": [{"role": "user", "content": "Tell me about FSME"}]},
+            timeout=15
+        )
         
-        response = requests.get(url, headers=headers, timeout=10)
-        print(f"\nGET /admin/stats (student token): Status {response.status_code}")
-        
-        if response.status_code == 403:
-            print_test("Admin endpoint with student token", True, "Correctly rejects with 403")
-            results.append(True)
+        if response.status_code == 200:
+            data = response.json()
+            reply = data.get("reply", "")
+            if reply and len(reply) > 10:
+                log_test("Regression: AI chat", True, f"Reply length: {len(reply)} chars")
+            else:
+                log_test("Regression: AI chat", False, "Empty or too short reply")
         else:
-            print_test("Admin endpoint with student token", False, f"Expected 403, got {response.status_code}")
-            results.append(False)
+            log_test("Regression: AI chat", False, f"Status {response.status_code}")
     except Exception as e:
-        print_test("Admin endpoint with student token", False, f"Exception: {str(e)}")
-        results.append(False)
+        log_test("Regression: AI chat", False, f"Exception: {str(e)}")
     
-    return all(results)
-
-def main():
-    """Run all tests"""
-    print("\n" + "="*60)
-    print("MØMÉ BACKEND API TEST SUITE")
-    print("="*60)
-    print(f"Base URL: {BASE_URL}")
-    print(f"Started: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    # 9.2: Signup + Login
+    regression_email = f"regression_{int(time.time())}@example.com"
+    try:
+        # Signup
+        response = requests.post(
+            f"{BASE_URL}/auth/signup",
+            json={"name": "Regression Test", "email": regression_email, "password": "regtest123"},
+            timeout=10
+        )
+        
+        if response.status_code == 200:
+            log_test("Regression: Signup", True, f"Email: {regression_email}")
+            
+            # Login
+            response = requests.post(
+                f"{BASE_URL}/auth/login",
+                json={"email": regression_email, "password": "regtest123"},
+                timeout=10
+            )
+            
+            if response.status_code == 200:
+                log_test("Regression: Login", True, "Login successful")
+            else:
+                log_test("Regression: Login", False, f"Status {response.status_code}")
+        else:
+            log_test("Regression: Signup", False, f"Status {response.status_code}")
+    except Exception as e:
+        log_test("Regression: Signup/Login", False, f"Exception: {str(e)}")
     
-    # Initialize global variables
-    global super_admin_token, test_student_id, test_student_token
-    super_admin_token = None
-    test_student_id = None
-    test_student_token = None
+    # 9.3: Form submissions
+    form_types = ["contact", "partnership", "career"]
+    for form_type in form_types:
+        try:
+            start_time = time.time()
+            response = requests.post(
+                f"{BASE_URL}/forms/{form_type}",
+                json={"name": "Regression Test", "email": "regression@example.com", "message": f"Test {form_type} form"},
+                timeout=10
+            )
+            elapsed = time.time() - start_time
+            
+            if response.status_code == 200:
+                data = response.json()
+                if data.get("success"):
+                    log_test(f"Regression: {form_type} form", True, f"Response time: {elapsed:.2f}s")
+                else:
+                    log_test(f"Regression: {form_type} form", False, f"Unexpected response: {data}")
+            else:
+                log_test(f"Regression: {form_type} form", False, f"Status {response.status_code}")
+        except Exception as e:
+            log_test(f"Regression: {form_type} form", False, f"Exception: {str(e)}")
     
-    results = {}
+    # 9.4: Admin endpoints
+    admin_endpoints = [
+        ("stats", "GET"),
+        ("submissions", "GET"),
+        ("users", "GET"),
+        ("conversations", "GET")
+    ]
     
-    # Run tests in order
-    results['AI Chat'] = test_ai_chat()
-    results['Auth Signup'] = test_auth_signup()
-    results['Auth Login'] = test_auth_login()
-    results['Auth Me'] = test_auth_me()
-    results['Form Submissions'] = test_form_submissions()
-    results['Admin Endpoints'] = test_admin_endpoints()
+    for endpoint, method in admin_endpoints:
+        try:
+            response = requests.get(
+                f"{BASE_URL}/admin/{endpoint}",
+                headers=admin_headers,
+                timeout=10
+            )
+            
+            if response.status_code == 200:
+                log_test(f"Regression: GET /admin/{endpoint}", True, "Working")
+            else:
+                log_test(f"Regression: GET /admin/{endpoint}", False, f"Status {response.status_code}")
+        except Exception as e:
+            log_test(f"Regression: GET /admin/{endpoint}", False, f"Exception: {str(e)}")
     
-    # Summary
-    print("\n" + "="*60)
+    # ========== SUMMARY ==========
+    print("\n" + "="*80)
     print("TEST SUMMARY")
-    print("="*60)
+    print("="*80 + "\n")
     
-    for test_name, passed in results.items():
-        status = "✅ PASS" if passed else "❌ FAIL"
-        print(f"{status}: {test_name}")
-    
+    passed = sum(1 for r in results if r["passed"])
+    failed = sum(1 for r in results if not r["passed"])
     total = len(results)
-    passed = sum(1 for v in results.values() if v)
     
-    print(f"\nTotal: {passed}/{total} test groups passed")
-    print(f"Completed: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print(f"Total Tests: {total}")
+    print(f"Passed: {passed} ✅")
+    print(f"Failed: {failed} ❌")
+    print(f"Success Rate: {(passed/total*100):.1f}%\n")
     
-    return all(results.values())
+    if failed > 0:
+        print("Failed Tests:")
+        print("-" * 40)
+        for r in results:
+            if not r["passed"]:
+                print(f"❌ {r['name']}")
+                if r["details"]:
+                    print(f"   {r['details']}")
+        print()
+    
+    print("="*80)
+    print(f"Testing completed at {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
+    print("="*80 + "\n")
+    
+    return passed, failed, total
 
 if __name__ == "__main__":
-    success = main()
-    exit(0 if success else 1)
+    test_phase3_endpoints()

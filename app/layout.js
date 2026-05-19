@@ -1,9 +1,10 @@
 import './globals.css';
 import { Toaster } from '@/components/ui/sonner';
+import AIAssistant from '@/components/AIAssistant';
 
 export const metadata = {
   title: 'MØMÉ — Mother Of Modern Education',
-  description: 'Building Future-Ready Students For Tomorrow. A world-class futuristic educational ecosystem by MØMÉ & FSME.',
+  description: 'Building Future-Ready Students For Tomorrow. A world-class futuristic educational ecosystem by MØMÉ and FSME.',
 };
 
 export default function RootLayout({ children }) {
@@ -11,6 +12,7 @@ export default function RootLayout({ children }) {
     <html lang="en" className="dark">
       <body>
         {children}
+        <AIAssistant />
         <Toaster theme="dark" position="top-right" />
       </body>
     </html>

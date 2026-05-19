@@ -2,7 +2,6 @@
 import { motion } from 'framer-motion';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
-import AIAssistant from '@/components/AIAssistant';
 import { Lightbulb, Rocket, MessageSquare, Crown, Cpu, Wand2, Heart, Smile, Compass } from 'lucide-react';
 
 const values = [
@@ -77,7 +76,7 @@ export default function About() {
       </section>
 
       <Footer />
-      <AIAssistant />
+
     </div>
   );
 }
