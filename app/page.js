@@ -178,7 +178,7 @@ export default function Home() {
         </motion.div>
       </section>
 
-      {/* PUBLIC SHOWCASE */}
+      {/* PUBLIC SHOWCASE PREVIEW */}
       {showcase.length > 0 && (
         <section className="relative py-24 px-6">
           <div className="absolute inset-0 bg-gradient-to-b from-transparent via-red-950/10 to-transparent" />
@@ -192,7 +192,7 @@ export default function Home() {
               <p className="text-white/55 mt-4 max-w-2xl mx-auto">Featured submissions from our scholarship winners and standout students.</p>
             </motion.div>
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {showcase.map((v) => (
+              {showcase.slice(0, 3).map((v) => (
                 <motion.div
                   key={v.id}
                   initial={{ opacity: 0, y: 30 }}
@@ -221,10 +221,15 @@ export default function Home() {
                     </div>
                     <h3 className="font-serif text-xl text-white">{v.title}</h3>
                     {v.description && <p className="text-white/55 text-sm mt-2 line-clamp-2">{v.description}</p>}
-                    <div className="text-xs text-white/40 mt-3">By {v.uploaderName}</div>
+                    <div className="text-xs text-white/40 mt-3">By {v.studentName || v.uploaderName}</div>
                   </div>
                 </motion.div>
               ))}
+            </div>
+            <div className="text-center mt-12">
+              <Link href="/showcase" className="btn-premium inline-flex items-center gap-2 px-7 py-3 rounded-full glass border border-red-500/30 hover:bg-red-500/10 transition">
+                Explore the full showcase <ArrowRight className="w-4 h-4" />
+              </Link>
             </div>
           </div>
         </section>

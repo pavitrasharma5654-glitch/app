@@ -312,6 +312,46 @@ async function handler(req, { params }) {
       return NextResponse.json({ success: true, video: rest });
     }
 
+    // Super admin direct showcase upload - auto-featured, auto-approved
+    if (method === 'POST' && route === 'admin/videos/upload') {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const u = guard.user;
+      const formData = await req.formData();
+      const file = formData.get('file');
+      const title = formData.get('title') || 'Featured';
+      const description = formData.get('description') || '';
+      const category = formData.get('category') || 'scholarship';
+      const studentName = formData.get('studentName') || '';
+      const schoolName = formData.get('schoolName') || '';
+      if (!file || typeof file === 'string') return NextResponse.json({ error: 'No file uploaded' }, { status: 400 });
+      if (file.size > 200 * 1024 * 1024) return NextResponse.json({ error: 'File exceeds 200MB limit' }, { status: 400 });
+
+      const saved = await saveVideoFile(file);
+      const doc = {
+        id: saved.id,
+        filename: saved.filename,
+        originalName: saved.originalName,
+        title: String(title),
+        description: String(description),
+        category: String(category),
+        studentName: String(studentName),
+        schoolName: String(schoolName),
+        size: saved.size,
+        contentType: saved.contentType,
+        uploaderId: u.id,
+        uploaderName: studentName ? String(studentName) : u.name,
+        uploaderEmail: u.email,
+        uploaderRole: 'super_admin',
+        isShowcase: true,
+        status: 'approved',
+        createdAt: new Date(),
+      };
+      await db.collection('videos').insertOne(doc);
+      const { _id, ...rest } = doc;
+      return NextResponse.json({ success: true, video: rest });
+    }
+
     // Stream video (with Range support)
     if (method === 'GET' && route.match(/^videos\/[^\/]+\/stream$/)) {
       const id = route.split('/')[1];
