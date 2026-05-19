@@ -11,6 +11,7 @@ const links = [
   { href: '/fsme', label: 'FSME' },
   { href: '/founder', label: 'Founder' },
   { href: '/showcase', label: 'Showcase' },
+  { href: '/submit', label: 'Submit' },
   { href: '/partnership', label: 'Partnerships' },
   { href: '/careers', label: 'Careers' },
   { href: '/contact', label: 'Contact' },
