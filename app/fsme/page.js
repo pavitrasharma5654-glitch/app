@@ -64,24 +64,27 @@ export default function FSME() {
           <div className="text-xs tracking-[0.4em] text-red-400 mb-6">— THE TEN PILLARS</div>
           <h2 className="font-serif text-5xl md:text-6xl gradient-text-metal mb-16">Skills that define the next century.</h2>
           <div className="grid md:grid-cols-2 gap-5">
-            {modules.map((m, i) => (
-              <motion.div
-                key={i}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.5, delay: i * 0.04 }}
-                className="group p-8 rounded-2xl glass border border-white/5 hover:border-red-500/30 transition flex gap-5 items-start"
-              >
-                <div className="w-14 h-14 rounded-xl gradient-crimson flex items-center justify-center shrink-0 glow-crimson-sm">
-                  <m.icon className="w-6 h-6 text-white" />
-                </div>
-                <div>
-                  <h3 className="font-serif text-2xl mb-2">{m.title}</h3>
-                  <p className="text-white/60 text-sm leading-relaxed" dangerouslySetInnerHTML={{ __html: m.desc }} />
-                </div>
-              </motion.div>
-            ))}
+            {content.modules.map((m, i) => {
+              const Icon = moduleIcons[i % moduleIcons.length] || Mic;
+              return (
+                <motion.div
+                  key={i}
+                  initial={{ opacity: 0, y: 20 }}
+                  whileInView={{ opacity: 1, y: 0 }}
+                  viewport={{ once: true }}
+                  transition={{ duration: 0.5, delay: i * 0.04 }}
+                  className="group p-8 rounded-2xl glass border border-white/5 hover:border-red-500/30 transition flex gap-5 items-start"
+                >
+                  <div className="w-14 h-14 rounded-xl gradient-crimson flex items-center justify-center shrink-0 glow-crimson-sm">
+                    <Icon className="w-6 h-6 text-white" />
+                  </div>
+                  <div>
+                    <h3 className="font-serif text-2xl mb-2">{m.title}</h3>
+                    <p className="text-white/60 text-sm leading-relaxed">{m.description || m.desc || ''}</p>
+                  </div>
+                </motion.div>
+              );
+            })}
           </div>
         </div>
       </section>
