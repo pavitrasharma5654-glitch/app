@@ -154,6 +154,57 @@ async function handler(req, { params }) {
       return NextResponse.json({ success: true });
     }
 
+    // Create user (super admin only) - directly create staff/student accounts
+    if (method === 'POST' && route === 'admin/users') {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const { name, email, password, role } = await req.json();
+      if (!name || !email || !password || !role) return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
+      if (password.length < 6) return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
+      if (!['super_admin', 'admin', 'expert', 'teacher', 'student'].includes(role)) return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
+      const lower = email.toLowerCase().trim();
+      const existing = await db.collection('users').findOne({ email: lower });
+      if (existing) return NextResponse.json({ error: 'An account with this email already exists' }, { status: 400 });
+      const passwordHash = await hashPassword(password);
+      const newUser = { id: uuidv4(), name, email: lower, passwordHash, role, createdAt: new Date(), createdBy: guard.user.id };
+      await db.collection('users').insertOne(newUser);
+      // Send welcome email with credentials
+      const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || '';
+      const html = brandTemplate({
+        heading: 'Welcome to MØMÉ',
+        subheading: 'ACCOUNT CREATED',
+        rows: [
+          ['Name', name],
+          ['Email', lower],
+          ['Role', role.replace('_', ' ').toUpperCase()],
+          ['Login URL', `<a href="${baseUrl}/login" style="color:#dc143c;">${baseUrl}/login</a>`],
+          ['Temporary Password', `<code style="background:#1f1f1f;padding:4px 8px;border-radius:4px;color:#fff;">${password}</code>`],
+        ],
+        footerNote: 'Please log in and change your password immediately via the Forgot Password link.',
+      });
+      sendEmail({ to: lower, subject: '[MØMÉ] Your account has been created', html }).catch((e) => console.error('Welcome email error:', e));
+      return NextResponse.json({ success: true, user: { id: newUser.id, name, email: lower, role, createdAt: newUser.createdAt } });
+    }
+
+    // =============== SITE CONTENT (FSME Curriculum) ===============
+    // GET public content
+    if (method === 'GET' && route === 'site-content/fsme') {
+      const doc = await db.collection('site_content').findOne({ key: 'fsme' }, { projection: { _id: 0 } });
+      return NextResponse.json({ content: doc?.content || null });
+    }
+    // PUT admin update content
+    if (method === 'PUT' && route === 'admin/site-content/fsme') {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const body = await req.json();
+      await db.collection('site_content').updateOne(
+        { key: 'fsme' },
+        { $set: { key: 'fsme', content: body.content, updatedAt: new Date(), updatedBy: guard.user.id } },
+        { upsert: true }
+      );
+      return NextResponse.json({ success: true });
+    }
+
     if (method === 'GET' && route === 'admin/conversations') {
       const guard = requireAdmin();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });

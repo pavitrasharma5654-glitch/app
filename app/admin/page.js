@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle, Video, Play, Eye, Star } from 'lucide-react';
+import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle, Video, Play, Eye, Star, UserPlus, BookOpen, Save, Plus, X } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 
@@ -20,6 +20,9 @@ export default function Admin() {
   const [playingId, setPlayingId] = useState(null);
   const [loading, setLoading] = useState(true);
   const [confirm, setConfirm] = useState(null); // { type, id, label, onConfirm }
+  const [showCreateUser, setShowCreateUser] = useState(false);
+  const [fsmeContent, setFsmeContent] = useState(null);
+  const [savingCurriculum, setSavingCurriculum] = useState(false);
 
   useEffect(() => {
     const t = localStorage.getItem('mome_token');
@@ -46,6 +49,13 @@ export default function Admin() {
   };
 
   useEffect(() => { if (token) loadAll(); }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    fetch('/api/site-content/fsme').then(r => r.json()).then(d => {
+      setFsmeContent(d.content || defaultFsmeContent());
+    }).catch(() => setFsmeContent(defaultFsmeContent()));
+  }, [token]);
 
   const changeRole = async (userId, role) => {
     const res = await fetch('/api/admin/users/role', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers() }, body: JSON.stringify({ userId, role }) });
@@ -89,6 +99,46 @@ export default function Admin() {
       setVideos(videos.map(v => v.id === id ? { ...v, isShowcase: newVal, status: newVal ? 'approved' : v.status } : v));
     } else toast.error('Failed');
   };
+
+  const createUser = async (data) => {
+    const res = await fetch('/api/admin/users', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers() }, body: JSON.stringify(data) });
+    const json = await res.json();
+    if (res.ok) { toast.success(`Account created. Welcome email sent to ${data.email}.`); setShowCreateUser(false); loadAll(); return true; }
+    else { toast.error(json.error || 'Failed'); return false; }
+  };
+
+  const saveCurriculum = async () => {
+    setSavingCurriculum(true);
+    try {
+      const res = await fetch('/api/admin/site-content/fsme', { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers() }, body: JSON.stringify({ content: fsmeContent }) });
+      if (res.ok) toast.success('Curriculum saved. Live on the FSME page.');
+      else toast.error('Failed to save');
+    } catch { toast.error('Network error'); }
+    finally { setSavingCurriculum(false); }
+  };
+
+  const updateModule = (i, field, val) => {
+    const next = { ...fsmeContent };
+    next.modules = [...(next.modules || [])];
+    next.modules[i] = { ...next.modules[i], [field]: val };
+    setFsmeContent(next);
+  };
+  const removeModule = (i) => {
+    const next = { ...fsmeContent };
+    next.modules = next.modules.filter((_, idx) => idx !== i);
+    setFsmeContent(next);
+  };
+  const addModule = () => {
+    const next = { ...fsmeContent };
+    next.modules = [...(next.modules || []), { title: 'New Module', description: 'Describe this pillar.' }];
+    setFsmeContent(next);
+  };
+  const updatePlan = (i, field, val) => {
+    const next = { ...fsmeContent };
+    next.plans = [...(next.plans || [])];
+    next.plans[i] = { ...next.plans[i], [field]: val };
+    setFsmeContent(next);
+  };
   const clearAllConvos = () => setConfirm({
     label: 'ALL conversations',
     detail: `This will permanently delete all ${convos.length} AI conversation logs.`,
@@ -128,8 +178,10 @@ export default function Admin() {
                   { id: 'videos', label: `Videos (${videos.length})`, icon: Video },
                   { id: 'submissions', label: `Applications (${submissions.length})`, icon: FileText },
                   { id: 'users', label: `Users (${users.length})`, icon: Users },
+                  { id: 'staff', label: 'Staff Management', icon: Shield, superOnly: true },
+                  { id: 'curriculum', label: 'FSME Curriculum', icon: BookOpen, superOnly: true },
                   { id: 'ai', label: `AI Chats (${convos.length})`, icon: MessageSquare },
-                ].map(t => (
+                ].filter(t => !t.superOnly || user.role === 'super_admin').map(t => (
                   <button key={t.id} onClick={() => setTab(t.id)} className={`px-4 py-2 rounded-full text-sm flex items-center gap-2 transition ${tab === t.id ? 'gradient-crimson text-white' : 'glass border border-white/10 text-white/70 hover:border-red-500/30'}`}>
                     <t.icon className="w-4 h-4" /> {t.label}
                   </button>
@@ -278,6 +330,109 @@ export default function Admin() {
                 </div>
               )}
 
+              {tab === 'staff' && user.role === 'super_admin' && (
+                <div>
+                  <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+                    <div>
+                      <h2 className="font-serif text-3xl gradient-text-metal">Staff Management</h2>
+                      <p className="text-white/55 text-sm mt-1">Create and manage Super Admin, Admin, Expert, Teacher and Student accounts.</p>
+                    </div>
+                    <button onClick={() => setShowCreateUser(true)} className="px-5 py-2.5 rounded-full gradient-crimson glow-crimson-sm text-sm flex items-center gap-2">
+                      <UserPlus className="w-4 h-4" /> Create Account
+                    </button>
+                  </div>
+                  <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {users.filter(u => ['super_admin', 'admin', 'expert', 'teacher'].includes(u.role)).map(u => (
+                      <div key={u.id} className="glass p-5 rounded-2xl border border-white/5">
+                        <div className="flex items-center gap-3 mb-3">
+                          <div className="w-10 h-10 rounded-full gradient-crimson flex items-center justify-center font-bold">{u.name?.[0]?.toUpperCase()}</div>
+                          <div className="flex-1 min-w-0">
+                            <div className="font-medium truncate">{u.name}</div>
+                            <div className="text-xs text-white/50 truncate">{u.email}</div>
+                          </div>
+                        </div>
+                        <RoleBadge role={u.role} />
+                        <div className="mt-4 flex items-center gap-2">
+                          <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value)} className="flex-1 bg-black border border-white/10 rounded-lg px-2 py-1.5 text-xs">
+                            <option value="super_admin">Super Admin</option>
+                            <option value="admin">Admin</option>
+                            <option value="expert">Expert</option>
+                            <option value="teacher">Teacher</option>
+                            <option value="student">Student</option>
+                          </select>
+                          <button onClick={() => deleteUser(u.id, u.name)} disabled={u.id === user.id} className="p-1.5 rounded-lg hover:bg-red-500/10 hover:text-red-400 disabled:opacity-20 disabled:cursor-not-allowed">
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                    {users.filter(u => ['super_admin', 'admin', 'expert', 'teacher'].includes(u.role)).length === 0 && (
+                      <div className="md:col-span-3"><Empty /></div>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {tab === 'curriculum' && user.role === 'super_admin' && fsmeContent && (
+                <div>
+                  <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+                    <div>
+                      <h2 className="font-serif text-3xl gradient-text-metal">FSME Curriculum Manager</h2>
+                      <p className="text-white/55 text-sm mt-1">Edit the pillars and pricing shown on the public FSME page.</p>
+                    </div>
+                    <button onClick={saveCurriculum} disabled={savingCurriculum} className="px-5 py-2.5 rounded-full gradient-crimson glow-crimson-sm text-sm flex items-center gap-2 disabled:opacity-50">
+                      {savingCurriculum ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />} Save and Publish
+                    </button>
+                  </div>
+
+                  <div className="glass p-6 rounded-2xl border border-white/5 mb-6">
+                    <div className="text-xs tracking-[0.25em] text-red-400 uppercase mb-3">Hero</div>
+                    <div className="grid md:grid-cols-2 gap-4">
+                      <FieldInput label="Headline" value={fsmeContent.headline || ''} onChange={(v) => setFsmeContent({...fsmeContent, headline: v})} />
+                      <FieldInput label="Subheadline" value={fsmeContent.subheadline || ''} onChange={(v) => setFsmeContent({...fsmeContent, subheadline: v})} />
+                    </div>
+                  </div>
+
+                  <div className="glass p-6 rounded-2xl border border-white/5 mb-6">
+                    <div className="flex items-center justify-between mb-4">
+                      <div className="text-xs tracking-[0.25em] text-red-400 uppercase">Pillars ({fsmeContent.modules?.length || 0})</div>
+                      <button onClick={addModule} className="px-3 py-1.5 rounded-full glass border border-white/10 hover:border-red-500/30 text-xs flex items-center gap-1.5"><Plus className="w-3 h-3" /> Add Pillar</button>
+                    </div>
+                    <div className="space-y-3">
+                      {(fsmeContent.modules || []).map((m, i) => (
+                        <div key={i} className="bg-black/40 rounded-xl p-4 border border-white/5">
+                          <div className="flex items-start gap-3">
+                            <div className="w-7 h-7 rounded-full gradient-crimson flex items-center justify-center text-xs font-bold shrink-0">{i + 1}</div>
+                            <div className="flex-1 grid md:grid-cols-3 gap-3">
+                              <FieldInput label="Title" value={m.title || ''} onChange={(v) => updateModule(i, 'title', v)} />
+                              <div className="md:col-span-2">
+                                <FieldInput label="Description" value={m.description || ''} onChange={(v) => updateModule(i, 'description', v)} />
+                              </div>
+                            </div>
+                            <button onClick={() => removeModule(i)} className="p-2 rounded-lg hover:bg-red-500/10 hover:text-red-400 shrink-0 mt-5"><Trash2 className="w-4 h-4" /></button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="glass p-6 rounded-2xl border border-white/5">
+                    <div className="text-xs tracking-[0.25em] text-red-400 uppercase mb-4">Pricing Plans</div>
+                    <div className="grid md:grid-cols-3 gap-4">
+                      {(fsmeContent.plans || []).map((p, i) => (
+                        <div key={i} className="bg-black/40 rounded-xl p-4 border border-white/5 space-y-2">
+                          <FieldInput label="Plan Name" value={p.name || ''} onChange={(v) => updatePlan(i, 'name', v)} />
+                          <FieldInput label="Price" value={p.price || ''} onChange={(v) => updatePlan(i, 'price', v)} />
+                          <FieldInput label="Tag" value={p.tag || ''} onChange={(v) => updatePlan(i, 'tag', v)} />
+                          <FieldInput label="Features (comma separated)" value={(p.features || []).join(', ')} onChange={(v) => updatePlan(i, 'features', v.split(',').map(s => s.trim()).filter(Boolean))} />
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+
               {tab === 'ai' && (
                 <>
                   {convos.length > 0 && (
@@ -340,9 +495,106 @@ export default function Admin() {
         </div>
       )}
 
+      {showCreateUser && <CreateUserModal onClose={() => setShowCreateUser(false)} onCreate={createUser} />}
+
       <Footer />
     </div>
   );
+}
+
+function CreateUserModal({ onClose, onCreate }) {
+  const [form, setForm] = useState({ name: '', email: '', password: '', role: 'admin' });
+  const [loading, setLoading] = useState(false);
+  const genPassword = () => {
+    const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    let p = '';
+    for (let i = 0; i < 12; i++) p += chars[Math.floor(Math.random() * chars.length)];
+    setForm({ ...form, password: p });
+  };
+  const submit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    const ok = await onCreate(form);
+    setLoading(false);
+    if (ok) setForm({ name: '', email: '', password: '', role: 'admin' });
+  };
+
+  return (
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={onClose}>
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} onClick={(e) => e.stopPropagation()} className="glass-strong rounded-3xl border border-red-500/30 max-w-lg w-full p-8">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <div className="text-xs tracking-[0.4em] text-red-400 mb-2">— NEW ACCOUNT</div>
+            <h3 className="font-serif text-3xl gradient-text-metal">Create Staff or User</h3>
+          </div>
+          <button onClick={onClose} className="p-2 text-white/60 hover:text-white"><X className="w-5 h-5" /></button>
+        </div>
+        <form onSubmit={submit} className="space-y-4">
+          <FieldInput label="Full Name" value={form.name} onChange={(v) => setForm({...form, name: v})} required />
+          <FieldInput label="Email" type="email" value={form.email} onChange={(v) => setForm({...form, email: v})} required />
+          <label className="block">
+            <span className="text-xs tracking-[0.25em] text-white/50 uppercase">Role</span>
+            <select value={form.role} onChange={(e) => setForm({...form, role: e.target.value})} className="mt-2 w-full bg-black border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-red-500/50">
+              <option value="super_admin">Super Admin</option>
+              <option value="admin">Admin</option>
+              <option value="expert">MØMÉ Expert</option>
+              <option value="teacher">Teacher</option>
+              <option value="student">Student</option>
+            </select>
+          </label>
+          <div>
+            <label className="block">
+              <span className="text-xs tracking-[0.25em] text-white/50 uppercase">Password (min 6)</span>
+              <div className="flex gap-2 mt-2">
+                <input required type="text" value={form.password} onChange={(e) => setForm({...form, password: e.target.value})} className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-red-500/50" />
+                <button type="button" onClick={genPassword} className="px-3 rounded-xl glass border border-white/10 hover:border-red-500/30 text-xs">Generate</button>
+              </div>
+            </label>
+            <p className="text-[10px] text-white/40 mt-1">A welcome email with these credentials will be sent automatically.</p>
+          </div>
+          <div className="flex gap-3 justify-end pt-2">
+            <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-full glass border border-white/10 text-sm">Cancel</button>
+            <button type="submit" disabled={loading} className="px-6 py-2.5 rounded-full gradient-crimson glow-crimson-sm text-sm flex items-center gap-2 disabled:opacity-50">
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <><UserPlus className="w-4 h-4" /> Create Account</>}
+            </button>
+          </div>
+        </form>
+      </motion.div>
+    </div>
+  );
+}
+
+function FieldInput({ label, value, onChange, type = 'text', required }) {
+  return (
+    <label className="block">
+      <span className="text-[10px] tracking-[0.25em] text-white/50 uppercase">{label}</span>
+      <input required={required} type={type} value={value} onChange={(e) => onChange(e.target.value)} className="mt-1.5 w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-red-500/50" />
+    </label>
+  );
+}
+
+function defaultFsmeContent() {
+  return {
+    headline: 'FSME',
+    subheadline: 'Future Skills and Modern Education',
+    modules: [
+      { title: 'Public Speaking', description: 'Command stages, rooms and screens with poise and persuasion.' },
+      { title: 'Entrepreneurship', description: 'From ideation to execution. Build ventures, not resumes.' },
+      { title: 'Leadership', description: 'Lead with vision, listen with depth, decide with clarity.' },
+      { title: 'AI and Technology Awareness', description: 'Understand, harness and ethically shape intelligent systems.' },
+      { title: 'Personality Development', description: 'A signature presence, confident, refined, magnetic.' },
+      { title: 'Creative Intelligence', description: 'See what others miss. Build what others cannot imagine.' },
+      { title: 'Innovation Mindset', description: 'A disciplined obsession with making things better.' },
+      { title: 'Confidence Building', description: 'Stillness, certainty and self-belief by design.' },
+      { title: 'Real-World Learning', description: 'Live projects. Real impact. Tangible outcomes.' },
+      { title: 'Communication Mastery', description: 'Listening, writing, speaking, the trinity of influence.' },
+    ],
+    plans: [
+      { name: 'Foundation', price: '1,000', tag: 'Per student / month', features: ['Core FSME curriculum', 'Weekly live workshops', 'Learning resources', 'Community access'] },
+      { name: 'Accelerator', price: '2,500', tag: 'Per student / month', features: ['Everything in Foundation', '1:1 mentor sessions', 'Real-world projects', 'Certifications', 'Priority support'] },
+      { name: 'Institutional', price: 'Custom', tag: 'Per school / annually', features: ['Whole-school deployment', 'Dedicated mentors', 'Teacher training', 'Custom curriculum', 'Branded portal'] },
+    ],
+  };
 }
 
 function StatCard({ icon: Icon, label, value }) {
