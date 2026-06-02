@@ -6,6 +6,7 @@ import { toast } from 'sonner';
 import { Upload, Video, Loader2, Trash2, Play, Sparkles, Clock, CheckCircle2, XCircle, AlertTriangle } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import ChatPanel from '@/components/ChatPanel';
 
 export default function Dashboard() {
   const router = useRouter();
@@ -29,7 +30,30 @@ export default function Dashboard() {
     const t = localStorage.getItem('mome_token');
     const u = localStorage.getItem('mome_user');
     if (!t || !u) { router.push('/login'); return; }
-    setToken(t); setUser(JSON.parse(u));
+    // Verify token validity to prevent silent stale-token state
+    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${t}` } })
+      .then(r => {
+        if (r.status === 401) {
+          localStorage.removeItem('mome_token');
+          localStorage.removeItem('mome_user');
+          router.push('/login');
+          return null;
+        }
+        return r.json();
+      })
+      .then((fresh) => {
+        if (!fresh) return;
+        setToken(t);
+        const stored = JSON.parse(u);
+        // Merge fresh info (in case role/email changed server-side)
+        const merged = { ...stored, ...(fresh.user || {}) };
+        setUser(merged);
+        localStorage.setItem('mome_user', JSON.stringify(merged));
+      })
+      .catch(() => {
+        // Network error - fall back to stored data so user isn't kicked out
+        setToken(t); setUser(JSON.parse(u));
+      });
   }, [router]);
 
   const load = async () => {
@@ -308,6 +332,10 @@ export default function Dashboard() {
               </div>
             )}
           </div>
+        </div>
+
+        <div className="max-w-7xl mx-auto mt-10">
+          <ChatPanel token={token} currentUser={user} />
         </div>
       </section>
 

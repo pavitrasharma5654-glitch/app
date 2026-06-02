@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle, Video, Play, Eye, Star, UserPlus, BookOpen, Save, Plus, X, Layers, FileEdit, Upload, Image as ImageIcon, Award, TrendingDown, Lock, Unlock } from 'lucide-react';
+import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle, Video, Play, Eye, Star, UserPlus, BookOpen, Save, Plus, X, Layers, FileEdit, Upload, Image as ImageIcon, Award, TrendingDown, Lock, Unlock, MessagesSquare } from 'lucide-react';
+import ChatPanel from '@/components/ChatPanel';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 
@@ -32,7 +33,25 @@ export default function Admin() {
     if (!t || !u) { router.push('/login'); return; }
     const parsed = JSON.parse(u);
     if (!['super_admin', 'admin', 'expert'].includes(parsed.role)) { toast.error('Access denied. Staff only.'); router.push('/'); return; }
-    setToken(t); setUser(parsed);
+    // Verify token freshness; if expired, force re-login
+    fetch('/api/auth/me', { headers: { Authorization: `Bearer ${t}` } })
+      .then((r) => {
+        if (r.status === 401) {
+          localStorage.removeItem('mome_token');
+          localStorage.removeItem('mome_user');
+          toast.error('Session expired. Please sign in again.');
+          router.push('/login');
+          return null;
+        }
+        return r.json();
+      })
+      .then((fresh) => {
+        if (!fresh) return;
+        const merged = { ...parsed, ...(fresh.user || {}) };
+        setToken(t); setUser(merged);
+        localStorage.setItem('mome_user', JSON.stringify(merged));
+      })
+      .catch(() => { setToken(t); setUser(parsed); });
   }, [router]);
 
   const headers = () => ({ Authorization: `Bearer ${token}` });
@@ -194,6 +213,8 @@ export default function Admin() {
                   { id: 'submissions', label: `Applications (${submissions.length})`, icon: FileText },
                   { id: 'users', label: `Users (${users.length})`, icon: Users },
                   { id: 'groups', label: `Groups (${groups.length})`, icon: Layers },
+                  { id: 'messages', label: 'My Messages', icon: MessagesSquare },
+                  { id: 'chats-oversight', label: 'Chat Oversight', icon: MessageSquare, superOnly: true },
                   { id: 'staff', label: 'Staff Management', icon: Shield, superOnly: true },
                   { id: 'curriculum', label: 'FSME Curriculum', icon: BookOpen, superOnly: true },
                   { id: 'content', label: 'Page Content', icon: FileEdit, superOnly: true },
@@ -456,6 +477,14 @@ export default function Admin() {
 
               {tab === 'groups' && (
                 <GroupsManager token={token} groups={groups} users={users} reload={loadAll} />
+              )}
+
+              {tab === 'messages' && (
+                <ChatPanel token={token} currentUser={user} />
+              )}
+
+              {tab === 'chats-oversight' && user.role === 'super_admin' && (
+                <ChatsOversight token={token} />
               )}
 
               {tab === 'content' && user.role === 'super_admin' && (
@@ -911,8 +940,7 @@ const CONTENT_TEMPLATES = {
   },
 };
 
-function ContentManager({ token }) {
-  const [page, setPage] = useState('home');
+function ContentManager({ token }) {  const [page, setPage] = useState('home');
   const [content, setContent] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -1118,3 +1146,114 @@ function RoleBadge({ role }) {
 }
 
 function Empty() { return <div className="text-center py-12 text-white/40">No data yet.</div>; }
+
+// =============== CHATS OVERSIGHT (Super Admin) ===============
+function ChatsOversight({ token }) {
+  const [threads, setThreads] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [activeThread, setActiveThread] = useState(null);
+  const [threadMessages, setThreadMessages] = useState([]);
+  const [search, setSearch] = useState('');
+
+  const load = async () => {
+    try {
+      const r = await fetch('/api/admin/chats', { headers: { Authorization: `Bearer ${token}` } });
+      const d = await r.json();
+      setThreads(d.items || []);
+    } catch { /* noop */ }
+    finally { setLoading(false); }
+  };
+
+  const openThread = async (t) => {
+    setActiveThread(t);
+    setThreadMessages([]);
+    try {
+      const r = await fetch(`/api/admin/chats/${encodeURIComponent(t.threadId)}`, { headers: { Authorization: `Bearer ${token}` } });
+      const d = await r.json();
+      setThreadMessages(d.messages || []);
+    } catch { /* noop */ }
+  };
+
+  const deleteThread = async (t) => {
+    if (!window.confirm(`Delete this entire conversation (${t.messageCount} messages)?`)) return;
+    const r = await fetch(`/api/admin/chats/${encodeURIComponent(t.threadId)}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    if (r.ok) { toast.success('Thread deleted'); setActiveThread(null); load(); }
+    else toast.error('Failed');
+  };
+
+  useEffect(() => { if (token) load(); /* eslint-disable-next-line */ }, [token]);
+
+  const filtered = threads.filter((t) => {
+    if (!search) return true;
+    const s = search.toLowerCase();
+    return t.participants?.some((p) => p.name?.toLowerCase().includes(s)) || t.lastMessage?.text?.toLowerCase().includes(s);
+  });
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+        <div>
+          <h2 className="font-serif text-3xl gradient-text-metal">Chat Oversight</h2>
+          <p className="text-white/55 text-sm mt-1">Every private conversation between staff, teachers and students. Confidential audit log for safety and compliance.</p>
+        </div>
+        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or message..." className="bg-white/5 border border-white/10 rounded-full px-4 py-2 text-sm text-white focus:outline-none focus:border-red-500/40" />
+      </div>
+
+      {loading ? (
+        <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-red-400" /></div>
+      ) : threads.length === 0 ? (
+        <div className="text-center py-16 text-white/40">No conversations yet.</div>
+      ) : (
+        <div className="grid md:grid-cols-[360px_1fr] gap-4">
+          <div className="glass-strong rounded-2xl border border-white/10 max-h-[640px] overflow-y-auto">
+            {filtered.map((t) => (
+              <button key={t.threadId} onClick={() => openThread(t)} className={`w-full text-left px-4 py-3 border-b border-white/5 hover:bg-red-500/5 ${activeThread?.threadId === t.threadId ? 'bg-red-500/10' : ''}`}>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {(t.participants || []).slice(0, 2).map((p, i) => (
+                      <span key={i} className="text-xs text-white truncate">{p.name}{i === 0 ? ' ↔' : ''}</span>
+                    ))}
+                  </div>
+                  <span className="text-[10px] text-white/40 shrink-0">{t.messageCount}</span>
+                </div>
+                <div className="text-[10px] text-white/40 truncate">{t.lastMessage?.text}</div>
+                <div className="text-[9px] text-white/30 mt-1">{t.lastMessage?.createdAt && new Date(t.lastMessage.createdAt).toLocaleString()}</div>
+              </button>
+            ))}
+          </div>
+
+          <div className="glass-strong rounded-2xl border border-white/10 p-5 min-h-[400px]">
+            {!activeThread ? (
+              <div className="h-full flex items-center justify-center text-white/40 text-sm">Select a thread to view full conversation.</div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between mb-4 pb-3 border-b border-white/5 gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {(activeThread.participants || []).map((p, i) => (
+                      <span key={i} className="text-xs glass border border-white/10 px-2 py-1 rounded-full">{p.name} · <span className="text-white/40 capitalize">{p.role?.replace('_', ' ')}</span></span>
+                    ))}
+                  </div>
+                  <button onClick={() => deleteThread(activeThread)} className="px-3 py-1.5 rounded-full glass border border-red-500/30 text-red-300 hover:bg-red-500/10 text-xs flex items-center gap-1.5">
+                    <Trash2 className="w-3.5 h-3.5" /> Delete
+                  </button>
+                </div>
+                <div className="space-y-2 max-h-[520px] overflow-y-auto pr-2">
+                  {threadMessages.map((m) => (
+                    <div key={m.id} className="bg-black/20 rounded-xl p-3 border border-white/5">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-xs text-white/80">{m.senderName} <span className="text-white/40 text-[10px] capitalize">({m.senderRole?.replace('_', ' ')})</span></span>
+                        <span className="text-[10px] text-white/40">{new Date(m.createdAt).toLocaleString()}</span>
+                      </div>
+                      <div className="text-sm text-white/85 whitespace-pre-wrap break-words">{m.text}</div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+

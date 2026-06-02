@@ -624,7 +624,20 @@ async function handler(req, { params }) {
       const allowed = ['video/mp4', 'video/webm', 'video/quicktime', 'video/x-matroska'];
       if (file.type && !allowed.includes(file.type)) return NextResponse.json({ error: 'Unsupported video format. Use MP4, WebM, MOV, or MKV.' }, { status: 400 });
 
-      const saved = await saveVideoFile(file);
+      // Compute SHA-256 hash of file BEFORE saving (anti-double-XP)
+      const crypto = await import('crypto');
+      const fileBuf = Buffer.from(await file.arrayBuffer());
+      const fileHash = crypto.createHash('sha256').update(fileBuf).digest('hex');
+
+      // Reject duplicate uploads from the same user
+      const dupSelf = await db.collection('videos').findOne({ uploaderId: u.id, fileHash });
+      if (dupSelf) return NextResponse.json({ error: 'You have already submitted this exact video. Duplicate submissions are not allowed to prevent XP farming.' }, { status: 409 });
+      // Reject if anyone else has submitted the same file (anti-plagiarism)
+      const dupAny = await db.collection('videos').findOne({ fileHash });
+      if (dupAny) return NextResponse.json({ error: 'This video has already been submitted on the platform.' }, { status: 409 });
+
+      // Save the pre-read buffer rather than re-reading the stream
+      const saved = await saveVideoFile(file, fileBuf);
       const doc = {
         id: saved.id,
         filename: saved.filename,
@@ -634,6 +647,7 @@ async function handler(req, { params }) {
         category: String(category),
         size: saved.size,
         contentType: saved.contentType,
+        fileHash,
         uploaderId: u.id,
         uploaderName: u.name,
         uploaderEmail: u.email,
@@ -810,7 +824,16 @@ async function handler(req, { params }) {
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const id = route.split('/')[2];
       const v = await db.collection('videos').findOne({ id });
-      if (v) deleteVideoFile(v.filename);
+      if (v) {
+        // Reverse all XP that was awarded for this video
+        const events = await db.collection('xp_events').find({ videoId: id }).toArray();
+        const byUser = {};
+        for (const e of events) byUser[e.userId] = (byUser[e.userId] || 0) + (e.amount || 0);
+        for (const [userId, total] of Object.entries(byUser)) {
+          if (total !== 0) await logXp(userId, -total, `Reversal: video "${v.title}" deleted`, { kind: 'reversal', videoId: id, byAdmin: guard.user.id });
+        }
+        deleteVideoFile(v.filename);
+      }
       const r = await db.collection('videos').deleteOne({ id });
       return NextResponse.json({ success: true, deleted: r.deletedCount });
     }
@@ -823,9 +846,147 @@ async function handler(req, { params }) {
       const v = await db.collection('videos').findOne({ id });
       if (!v) return NextResponse.json({ error: 'not found' }, { status: 404 });
       if (v.uploaderId !== u.id && !STAFF_ROLES.includes(u.role)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      // Reverse XP earned/awarded for this video so users can't farm by re-uploading
+      const events = await db.collection('xp_events').find({ videoId: id }).toArray();
+      const byUser = {};
+      for (const e of events) byUser[e.userId] = (byUser[e.userId] || 0) + (e.amount || 0);
+      for (const [userId, total] of Object.entries(byUser)) {
+        if (total !== 0) await logXp(userId, -total, `Reversal: video "${v.title}" deleted`, { kind: 'reversal', videoId: id });
+      }
       deleteVideoFile(v.filename);
       await db.collection('videos').deleteOne({ id });
       return NextResponse.json({ success: true });
+    }
+
+    // =============== DIRECT MESSAGES (Private Chat) ===============
+    // Helper: build thread id from two userIds (deterministic ordering)
+    const buildThreadId = (a, b) => [a, b].sort().join('::');
+    // Whether two users may DM each other based on roles
+    const canDm = (a, b) => {
+      // Staff (super_admin/admin/expert) can DM anyone. Teacher <-> student. Student/Teacher <-> staff.
+      if (STAFF_ROLES.includes(a.role) || STAFF_ROLES.includes(b.role)) return true;
+      if ((a.role === 'teacher' && b.role === 'student') || (a.role === 'student' && b.role === 'teacher')) return true;
+      return false;
+    };
+
+    // List my contacts (users I can DM)
+    if (method === 'GET' && route === 'chats/contacts') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      let filter;
+      if (STAFF_ROLES.includes(u.role)) filter = { id: { $ne: u.id } };
+      else if (u.role === 'teacher') filter = { id: { $ne: u.id }, role: { $in: ['student', 'super_admin', 'admin', 'expert'] } };
+      else filter = { id: { $ne: u.id }, role: { $in: ['teacher', 'super_admin', 'admin', 'expert'] } };
+      const users = await db.collection('users').find(filter, { projection: { _id: 0, passwordHash: 0 } }).toArray();
+      // Enrich with last message + unread count
+      const enriched = await Promise.all(users.map(async (peer) => {
+        const tid = buildThreadId(u.id, peer.id);
+        const last = await db.collection('messages').find({ threadId: tid }).sort({ createdAt: -1 }).limit(1).toArray();
+        const unread = await db.collection('messages').countDocuments({ threadId: tid, recipientId: u.id, readAt: null });
+        return { id: peer.id, name: peer.name, email: peer.email, role: peer.role, lastMessage: last[0] ? { text: last[0].text, createdAt: last[0].createdAt, senderId: last[0].senderId } : null, unread };
+      }));
+      // Sort by last message recency, then unread first
+      enriched.sort((a, b) => {
+        if (a.unread && !b.unread) return -1;
+        if (!a.unread && b.unread) return 1;
+        const at = a.lastMessage?.createdAt ? new Date(a.lastMessage.createdAt).getTime() : 0;
+        const bt = b.lastMessage?.createdAt ? new Date(b.lastMessage.createdAt).getTime() : 0;
+        return bt - at;
+      });
+      return NextResponse.json({ items: enriched });
+    }
+
+    // Fetch a thread (paginated by recency, last 100)
+    if (method === 'GET' && route.match(/^chats\/thread\/[^\/]+$/)) {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      const peerId = route.split('/')[2];
+      const peer = await db.collection('users').findOne({ id: peerId });
+      if (!peer) return NextResponse.json({ error: 'user not found' }, { status: 404 });
+      if (!canDm(u, peer)) return NextResponse.json({ error: 'You cannot message this user.' }, { status: 403 });
+      const tid = buildThreadId(u.id, peer.id);
+      const msgs = await db.collection('messages').find({ threadId: tid }, { projection: { _id: 0 } }).sort({ createdAt: 1 }).limit(200).toArray();
+      // Mark messages from peer as read
+      await db.collection('messages').updateMany({ threadId: tid, recipientId: u.id, readAt: null }, { $set: { readAt: new Date() } });
+      return NextResponse.json({ peer: { id: peer.id, name: peer.name, role: peer.role, email: peer.email }, messages: msgs });
+    }
+
+    // Send a message in a thread
+    if (method === 'POST' && route.match(/^chats\/thread\/[^\/]+$/)) {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      const peerId = route.split('/')[2];
+      const peer = await db.collection('users').findOne({ id: peerId });
+      if (!peer) return NextResponse.json({ error: 'user not found' }, { status: 404 });
+      if (!canDm(u, peer)) return NextResponse.json({ error: 'You cannot message this user.' }, { status: 403 });
+      const { text } = await req.json();
+      const cleaned = String(text || '').trim().slice(0, 4000);
+      if (!cleaned) return NextResponse.json({ error: 'Empty message' }, { status: 400 });
+      const tid = buildThreadId(u.id, peer.id);
+      const msg = {
+        id: uuidv4(),
+        threadId: tid,
+        senderId: u.id,
+        senderName: u.name,
+        senderRole: u.role,
+        recipientId: peer.id,
+        recipientName: peer.name,
+        recipientRole: peer.role,
+        text: cleaned,
+        readAt: null,
+        createdAt: new Date(),
+      };
+      await db.collection('messages').insertOne(msg);
+      const { _id, ...rest } = msg;
+      return NextResponse.json({ success: true, message: rest });
+    }
+
+    // =============== ADMIN CHAT OVERSIGHT ===============
+    // List all threads w/ participants + last message + count
+    if (method === 'GET' && route === 'admin/chats') {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      // Aggregate by threadId
+      const pipeline = [
+        { $sort: { createdAt: -1 } },
+        { $group: {
+          _id: '$threadId',
+          lastMessage: { $first: '$$ROOT' },
+          messageCount: { $sum: 1 },
+          participants: { $addToSet: { id: '$senderId', name: '$senderName', role: '$senderRole' } },
+          participantsB: { $addToSet: { id: '$recipientId', name: '$recipientName', role: '$recipientRole' } },
+        }},
+        { $sort: { 'lastMessage.createdAt': -1 } },
+        { $limit: 200 },
+      ];
+      const rows = await db.collection('messages').aggregate(pipeline).toArray();
+      const items = rows.map((r) => {
+        const merged = [...(r.participants || []), ...(r.participantsB || [])];
+        const seen = new Set();
+        const parts = [];
+        for (const p of merged) { if (!seen.has(p.id)) { seen.add(p.id); parts.push(p); } }
+        const { _id: _msgId, ...lastMsg } = r.lastMessage || {};
+        return { threadId: r._id, participants: parts, messageCount: r.messageCount, lastMessage: lastMsg };
+      });
+      return NextResponse.json({ items });
+    }
+
+    // Get a single thread (admin oversight)
+    if (method === 'GET' && route.match(/^admin\/chats\/[^\/]+$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const threadId = decodeURIComponent(route.split('/')[2]);
+      const msgs = await db.collection('messages').find({ threadId }, { projection: { _id: 0 } }).sort({ createdAt: 1 }).toArray();
+      return NextResponse.json({ threadId, messages: msgs });
+    }
+
+    // Delete a thread (admin only)
+    if (method === 'DELETE' && route.match(/^admin\/chats\/[^\/]+$/)) {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const threadId = decodeURIComponent(route.split('/')[2]);
+      const r = await db.collection('messages').deleteMany({ threadId });
+      return NextResponse.json({ success: true, deleted: r.deletedCount });
     }
 
     return NextResponse.json({ error: 'not found', route, method }, { status: 404 });
