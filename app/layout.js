@@ -1,6 +1,7 @@
 import './globals.css';
 import { Toaster } from '@/components/ui/sonner';
 import AIAssistant from '@/components/AIAssistant';
+import LayoutClient from '@/components/LayoutClient';
 
 export const metadata = {
   title: 'MØMÉ — Mother Of Modern Education',
@@ -11,7 +12,7 @@ export default function RootLayout({ children }) {
   return (
     <html lang="en" className="dark">
       <body>
-        {children}
+        <LayoutClient>{children}</LayoutClient>
         <AIAssistant />
         <Toaster theme="dark" position="top-right" />
       </body>
