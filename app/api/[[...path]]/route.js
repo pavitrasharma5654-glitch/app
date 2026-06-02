@@ -33,6 +33,32 @@ async function handler(req, { params }) {
   try {
     const db = await getDb();
 
+    const STAFF_ROLES = ['super_admin', 'admin', 'expert'];
+    const TEACHER_OR_STAFF = ['super_admin', 'admin', 'expert', 'teacher'];
+    const requireUser = () => {
+      const u = getUserFromRequest(req);
+      if (!u) return { error: 'unauthorized', status: 401 };
+      return { user: u };
+    };
+    const requireStaff = () => {
+      const u = getUserFromRequest(req);
+      if (!u) return { error: 'unauthorized', status: 401 };
+      if (!STAFF_ROLES.includes(u.role)) return { error: 'forbidden', status: 403 };
+      return { user: u };
+    };
+    const requireTeacherOrStaff = () => {
+      const u = getUserFromRequest(req);
+      if (!u) return { error: 'unauthorized', status: 401 };
+      if (!TEACHER_OR_STAFF.includes(u.role)) return { error: 'forbidden', status: 403 };
+      return { user: u };
+    };
+    const logXp = async (userId, amount, reason, extra = {}) => {
+      await db.collection('users').updateOne({ id: userId }, { $inc: { xp: amount } });
+      await db.collection('xp_events').insertOne({
+        id: uuidv4(), userId, amount, reason, ...extra, createdAt: new Date(),
+      });
+    };
+
     // HEALTH
     if (method === 'GET' && (route === '' || route === 'health')) {
       return NextResponse.json({ ok: true, service: 'MØMÉ API', time: new Date().toISOString() });
@@ -68,8 +94,18 @@ async function handler(req, { params }) {
         role = 'super_admin';
         await db.collection('users').updateOne({ id: user.id }, { $set: { role } });
       }
+      // Daily login XP bonus: +50 XP once per calendar day (students/teachers only)
+      let loginBonus = 0;
+      if (['student', 'teacher'].includes(role)) {
+        const today = new Date().toISOString().slice(0, 10);
+        if (user.lastLoginXpDate !== today) {
+          loginBonus = 50;
+          await db.collection('users').updateOne({ id: user.id }, { $inc: { xp: 50 }, $set: { lastLoginXpDate: today } });
+          await db.collection('xp_events').insertOne({ id: uuidv4(), userId: user.id, amount: 50, reason: 'Daily login bonus', kind: 'login', createdAt: new Date() });
+        }
+      }
       const token = signToken({ id: user.id, email: user.email, role, name: user.name });
-      return NextResponse.json({ token, user: { id: user.id, name: user.name, email: user.email, role } });
+      return NextResponse.json({ token, user: { id: user.id, name: user.name, email: user.email, role }, loginBonus });
     }
 
     if (method === 'GET' && route === 'auth/me') {
@@ -187,22 +223,302 @@ async function handler(req, { params }) {
     }
 
     // =============== SITE CONTENT (FSME Curriculum) ===============
-    // GET public content
-    if (method === 'GET' && route === 'site-content/fsme') {
-      const doc = await db.collection('site_content').findOne({ key: 'fsme' }, { projection: { _id: 0 } });
+    // Generic page content - public read
+    if (method === 'GET' && route.startsWith('site-content/')) {
+      const key = route.slice('site-content/'.length);
+      if (!key) return NextResponse.json({ error: 'key required' }, { status: 400 });
+      const doc = await db.collection('site_content').findOne({ key }, { projection: { _id: 0 } });
       return NextResponse.json({ content: doc?.content || null });
     }
-    // PUT admin update content
-    if (method === 'PUT' && route === 'admin/site-content/fsme') {
+    // Generic page content - admin write
+    if (method === 'PUT' && route.startsWith('admin/site-content/')) {
       const guard = requireAdmin();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const key = route.slice('admin/site-content/'.length);
+      if (!key) return NextResponse.json({ error: 'key required' }, { status: 400 });
       const body = await req.json();
       await db.collection('site_content').updateOne(
-        { key: 'fsme' },
-        { $set: { key: 'fsme', content: body.content, updatedAt: new Date(), updatedBy: guard.user.id } },
+        { key },
+        { $set: { key, content: body.content, updatedAt: new Date(), updatedBy: guard.user.id } },
         { upsert: true }
       );
       return NextResponse.json({ success: true });
+    }
+
+    // =============== FOUNDER PHOTO ===============
+    if (method === 'POST' && route === 'admin/founder-photo') {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const formData = await req.formData();
+      const file = formData.get('file');
+      if (!file || typeof file === 'string') return NextResponse.json({ error: 'No file' }, { status: 400 });
+      if (file.size > 10 * 1024 * 1024) return NextResponse.json({ error: 'Max 10MB' }, { status: 400 });
+      const fs = await import('fs');
+      const path = await import('path');
+      const dir = path.join(process.cwd(), 'uploads');
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      const ext = (file.name?.split('.').pop() || 'png').toLowerCase();
+      const filename = `founder.${ext}`;
+      const filepath = path.join(dir, filename);
+      const buf = Buffer.from(await file.arrayBuffer());
+      fs.writeFileSync(filepath, buf);
+      await db.collection('site_content').updateOne(
+        { key: 'founder_photo' },
+        { $set: { key: 'founder_photo', content: { filename, ext, updatedAt: new Date() }, updatedAt: new Date() } },
+        { upsert: true }
+      );
+      return NextResponse.json({ success: true, url: `/api/founder-photo?t=${Date.now()}` });
+    }
+
+    if (method === 'GET' && route === 'founder-photo') {
+      const fs = await import('fs');
+      const path = await import('path');
+      const doc = await db.collection('site_content').findOne({ key: 'founder_photo' });
+      const filename = doc?.content?.filename;
+      let filepath;
+      if (filename) filepath = path.join(process.cwd(), 'uploads', filename);
+      if (!filepath || !fs.existsSync(filepath)) {
+        // Fallback to original public file (preview only)
+        filepath = path.join(process.cwd(), 'public', 'images', 'founder.png');
+      }
+      if (!fs.existsSync(filepath)) return NextResponse.json({ error: 'not found' }, { status: 404 });
+      const buf = fs.readFileSync(filepath);
+      const ext = filepath.split('.').pop().toLowerCase();
+      const ct = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+      return new Response(buf, { status: 200, headers: { 'Content-Type': ct, 'Cache-Control': 'public, max-age=300' } });
+    }
+
+    // =============== XP / LEVELS ===============
+    // Get my XP + level
+    if (method === 'GET' && route === 'me/xp') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      const me = await db.collection('users').findOne({ id: u.id });
+      const xp = me?.xp || 0;
+      const level = Math.floor(Math.sqrt(xp / 100)) + 1;
+      const nextLevelXp = level * level * 100;
+      const prevLevelXp = (level - 1) * (level - 1) * 100;
+      const progress = Math.max(0, Math.min(100, ((xp - prevLevelXp) / (nextLevelXp - prevLevelXp)) * 100));
+      const events = await db.collection('xp_events').find({ userId: u.id }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(20).toArray();
+      return NextResponse.json({ xp, level, nextLevelXp, prevLevelXp, progress: Math.round(progress), events });
+    }
+
+    // Award XP (staff or teacher) - to user or video. Supports negative (penalty).
+    if (method === 'POST' && route === 'admin/xp/award') {
+      const guard = requireTeacherOrStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const { userId, videoId, groupId, amount, reason, criteria } = await req.json();
+      const amt = parseInt(amount, 10);
+      if (isNaN(amt) || amt === 0 || amt < -10000 || amt > 10000) return NextResponse.json({ error: 'amount must be -10000..10000 and not 0' }, { status: 400 });
+
+      // Group-wide award/penalty
+      if (groupId) {
+        const g = await db.collection('groups').findOne({ id: groupId });
+        if (!g) return NextResponse.json({ error: 'group not found' }, { status: 404 });
+        for (const mid of g.members) {
+          await logXp(mid, amt, reason || (amt > 0 ? 'Group bonus' : 'Group penalty'), { groupId, awardedBy: guard.user.id, awardedByName: guard.user.name });
+        }
+        return NextResponse.json({ success: true, members: g.members.length });
+      }
+
+      let targetUserId = userId;
+      if (videoId && !targetUserId) {
+        const v = await db.collection('videos').findOne({ id: videoId });
+        if (!v) return NextResponse.json({ error: 'video not found' }, { status: 404 });
+        targetUserId = v.uploaderId;
+      }
+      if (!targetUserId) return NextResponse.json({ error: 'userId, videoId, or groupId required' }, { status: 400 });
+      await logXp(targetUserId, amt, reason || (amt > 0 ? 'Awarded by staff' : 'Reduced by staff'), { criteria: criteria || {}, videoId: videoId || null, awardedBy: guard.user.id, awardedByName: guard.user.name });
+      return NextResponse.json({ success: true });
+    }
+
+    // Leaderboard
+    if (method === 'GET' && route === 'leaderboard') {
+      const url = new URL(req.url);
+      const scope = url.searchParams.get('scope') || 'global';
+      const school = url.searchParams.get('school');
+      const filter = { role: { $in: ['student', 'teacher'] }, xp: { $gt: 0 } };
+      if (scope === 'school' && school) filter.school = school;
+      const rows = await db.collection('users').find(filter, { projection: { _id: 0, passwordHash: 0, email: 0 } }).sort({ xp: -1 }).limit(50).toArray();
+      const enriched = rows.map((r, i) => ({
+        rank: i + 1,
+        id: r.id, name: r.name, role: r.role, school: r.school, classroom: r.classroom,
+        xp: r.xp || 0,
+        level: Math.floor(Math.sqrt((r.xp || 0) / 100)) + 1,
+      }));
+      return NextResponse.json({ items: enriched, scope });
+    }
+
+    // Update profile (school, class) - any logged-in user
+    if (method === 'PATCH' && route === 'me') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      const { name, school, classroom } = await req.json();
+      const upd = {};
+      if (name) upd.name = name;
+      if (school !== undefined) upd.school = school;
+      if (classroom !== undefined) upd.classroom = classroom;
+      await db.collection('users').updateOne({ id: u.id }, { $set: upd });
+      return NextResponse.json({ success: true });
+    }
+
+    // =============== GROUPS ===============
+    // Create group (any teacher/student)
+    if (method === 'POST' && route === 'groups') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      const { name } = await req.json();
+      if (!name) return NextResponse.json({ error: 'group name required' }, { status: 400 });
+      const existing = await db.collection('users').findOne({ id: u.id, groupId: { $ne: null, $exists: true } });
+      if (existing?.groupId) return NextResponse.json({ error: 'Already in a group. Leave first.' }, { status: 400 });
+      const code = Math.random().toString(36).substring(2, 8).toUpperCase();
+      const group = { id: uuidv4(), name, code, createdBy: u.id, members: [u.id], createdAt: new Date() };
+      await db.collection('groups').insertOne(group);
+      await db.collection('users').updateOne({ id: u.id }, { $set: { groupId: group.id } });
+      return NextResponse.json({ success: true, group });
+    }
+
+    // Join by code
+    if (method === 'POST' && route === 'groups/join') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      const { code } = await req.json();
+      const group = await db.collection('groups').findOne({ code: (code || '').toUpperCase() });
+      if (!group) return NextResponse.json({ error: 'Invalid code' }, { status: 404 });
+      if (group.members.length >= 5) return NextResponse.json({ error: 'Group is full (max 5)' }, { status: 400 });
+      if (group.members.includes(u.id)) return NextResponse.json({ error: 'Already in this group' }, { status: 400 });
+      await db.collection('groups').updateOne({ id: group.id }, { $push: { members: u.id } });
+      await db.collection('users').updateOne({ id: u.id }, { $set: { groupId: group.id } });
+      return NextResponse.json({ success: true });
+    }
+
+    // Leave my group (allowed ONLY while group has 1 member i.e. solo creator, or if admin unlocked)
+    if (method === 'POST' && route === 'groups/leave') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      const me = await db.collection('users').findOne({ id: u.id });
+      if (!me?.groupId) return NextResponse.json({ error: 'Not in a group' }, { status: 400 });
+      const group = await db.collection('groups').findOne({ id: me.groupId });
+      if (!group) {
+        await db.collection('users').updateOne({ id: u.id }, { $unset: { groupId: 1 } });
+        return NextResponse.json({ success: true });
+      }
+      // Lock: once group has 2+ members, requires admin
+      if (group.members.length >= 2 && !group.adminUnlocked) {
+        return NextResponse.json({ error: 'Group is locked. Ask an admin to remove you.' }, { status: 403 });
+      }
+      await db.collection('users').updateOne({ id: u.id }, { $unset: { groupId: 1 } });
+      await db.collection('groups').updateOne({ id: group.id }, { $pull: { members: u.id } });
+      if (group.members.length <= 1) await db.collection('groups').deleteOne({ id: group.id });
+      return NextResponse.json({ success: true });
+    }
+
+    // My group details
+    if (method === 'GET' && route === 'groups/me') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      const me = await db.collection('users').findOne({ id: u.id });
+      if (!me?.groupId) return NextResponse.json({ group: null });
+      const group = await db.collection('groups').findOne({ id: me.groupId });
+      if (!group) return NextResponse.json({ group: null });
+      const members = await db.collection('users').find({ id: { $in: group.members } }, { projection: { _id: 0, passwordHash: 0 } }).toArray();
+      const totalXp = members.reduce((s, m) => s + (m.xp || 0), 0);
+      return NextResponse.json({ group: { ...group, _id: undefined, members, totalXp } });
+    }
+
+    // Groups leaderboard
+    if (method === 'GET' && route === 'groups/leaderboard') {
+      const groups = await db.collection('groups').find({}, { projection: { _id: 0 } }).toArray();
+      const enriched = [];
+      for (const g of groups) {
+        const members = await db.collection('users').find({ id: { $in: g.members } }, { projection: { _id: 0, xp: 1 } }).toArray();
+        const totalXp = members.reduce((s, m) => s + (m.xp || 0), 0);
+        enriched.push({ id: g.id, name: g.name, code: g.code, memberCount: g.members.length, totalXp });
+      }
+      enriched.sort((a, b) => b.totalXp - a.totalXp);
+      return NextResponse.json({ items: enriched.slice(0, 50).map((g, i) => ({ ...g, rank: i + 1 })) });
+    }
+
+    // =============== ADMIN GROUP MANAGEMENT ===============
+    if (method === 'GET' && route === 'admin/groups') {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const groups = await db.collection('groups').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
+      const enriched = [];
+      for (const g of groups) {
+        const members = await db.collection('users').find({ id: { $in: g.members } }, { projection: { _id: 0, passwordHash: 0 } }).toArray();
+        const totalXp = members.reduce((s, m) => s + (m.xp || 0), 0);
+        enriched.push({ ...g, members, totalXp });
+      }
+      return NextResponse.json({ items: enriched });
+    }
+
+    // Add member to a group (staff)
+    if (method === 'POST' && route.match(/^admin\/groups\/[^\/]+\/members$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const groupId = route.split('/')[2];
+      const { userId } = await req.json();
+      const g = await db.collection('groups').findOne({ id: groupId });
+      if (!g) return NextResponse.json({ error: 'group not found' }, { status: 404 });
+      if (g.members.length >= 5) return NextResponse.json({ error: 'Group is full' }, { status: 400 });
+      if (g.members.includes(userId)) return NextResponse.json({ error: 'Already a member' }, { status: 400 });
+      // Remove user from any other group first
+      const existingUser = await db.collection('users').findOne({ id: userId });
+      if (!existingUser) return NextResponse.json({ error: 'user not found' }, { status: 404 });
+      if (existingUser.groupId && existingUser.groupId !== groupId) {
+        await db.collection('groups').updateOne({ id: existingUser.groupId }, { $pull: { members: userId } });
+      }
+      await db.collection('groups').updateOne({ id: groupId }, { $push: { members: userId } });
+      await db.collection('users').updateOne({ id: userId }, { $set: { groupId } });
+      return NextResponse.json({ success: true });
+    }
+
+    // Remove member from a group (staff)
+    if (method === 'DELETE' && route.match(/^admin\/groups\/[^\/]+\/members\/[^\/]+$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const parts = route.split('/');
+      const groupId = parts[2];
+      const userId = parts[4];
+      await db.collection('groups').updateOne({ id: groupId }, { $pull: { members: userId } });
+      await db.collection('users').updateOne({ id: userId }, { $unset: { groupId: 1 } });
+      const g = await db.collection('groups').findOne({ id: groupId });
+      if (g && g.members.length === 0) await db.collection('groups').deleteOne({ id: groupId });
+      return NextResponse.json({ success: true });
+    }
+
+    // Rename / unlock a group (staff)
+    if (method === 'PATCH' && route.match(/^admin\/groups\/[^\/]+$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const groupId = route.split('/')[2];
+      const body = await req.json();
+      const upd = {};
+      if (typeof body.name === 'string') upd.name = body.name;
+      if (typeof body.adminUnlocked === 'boolean') upd.adminUnlocked = body.adminUnlocked;
+      await db.collection('groups').updateOne({ id: groupId }, { $set: upd });
+      return NextResponse.json({ success: true });
+    }
+
+    // Dissolve group (staff)
+    if (method === 'DELETE' && route.match(/^admin\/groups\/[^\/]+$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const groupId = route.split('/')[2];
+      const g = await db.collection('groups').findOne({ id: groupId });
+      if (g) await db.collection('users').updateMany({ id: { $in: g.members || [] } }, { $unset: { groupId: 1 } });
+      await db.collection('groups').deleteOne({ id: groupId });
+      return NextResponse.json({ success: true });
+    }
+
+    // =============== ADMIN CONTENT MANAGER ===============
+    // List all site_content keys
+    if (method === 'GET' && route === 'admin/site-content') {
+      const guard = requireAdmin();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const rows = await db.collection('site_content').find({}, { projection: { _id: 0 } }).toArray();
+      return NextResponse.json({ items: rows });
     }
 
     if (method === 'GET' && route === 'admin/conversations') {
@@ -293,19 +609,6 @@ async function handler(req, { params }) {
     }
 
     // =============== VIDEOS ===============
-    const STAFF_ROLES = ['super_admin', 'admin', 'expert'];
-    const requireUser = () => {
-      const u = getUserFromRequest(req);
-      if (!u) return { error: 'unauthorized', status: 401 };
-      return { user: u };
-    };
-    const requireStaff = () => {
-      const u = getUserFromRequest(req);
-      if (!u) return { error: 'unauthorized', status: 401 };
-      if (!STAFF_ROLES.includes(u.role)) return { error: 'forbidden', status: 403 };
-      return { user: u };
-    };
-
     // Upload video - teachers and students only
     if (method === 'POST' && route === 'videos/upload') {
       const u = getUserFromRequest(req);
@@ -340,6 +643,9 @@ async function handler(req, { params }) {
         createdAt: new Date(),
       };
       await db.collection('videos').insertOne(doc);
+
+      // Auto-award +5 XP for submitting a video
+      try { await logXp(u.id, 5, `Video submission: ${doc.title}`, { kind: 'submission', videoId: doc.id }); } catch (e) { console.error('XP submission error:', e); }
 
       // Notify team via email
       const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || '';

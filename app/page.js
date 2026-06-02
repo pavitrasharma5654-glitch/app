@@ -5,6 +5,7 @@ import { motion } from 'framer-motion';
 import { ArrowRight, Sparkles, GraduationCap, Building2, Users, Brain, Star, Play, Trophy } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import useSiteContent from '@/lib/useSiteContent';
 
 const pillars = [
   { icon: Brain, title: 'AI Awareness', desc: 'Tomorrow\'s literacy. Today.' },
@@ -25,6 +26,14 @@ const stats = [
 export default function Home() {
   const [showcase, setShowcase] = useState([]);
   const [playingId, setPlayingId] = useState(null);
+  const { content } = useSiteContent('home', {
+    eyebrow: 'MOTHER OF MODERN EDUCATION',
+    headline: 'MØMÉ',
+    subheadline: 'Building Future-Ready Students For Tomorrow.',
+    intro: 'A futuristic educational ecosystem fusing creativity, entrepreneurship, leadership and AI awareness. Powered by the flagship FSME program.',
+    ctaPrimary: 'Discover FSME',
+    ctaSecondary: 'Partner With MØMÉ',
+  });
   useEffect(() => {
     fetch('/api/videos/showcase').then(r => r.json()).then(d => setShowcase(d.items || [])).catch(() => {});
   }, []);
@@ -46,7 +55,7 @@ export default function Home() {
             className="inline-flex items-center gap-2 px-4 py-2 mb-8 rounded-full glass border border-red-500/20"
           >
             <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-            <span className="text-xs tracking-[0.3em] text-red-300">MOTHER OF MODERN EDUCATION</span>
+            <span className="text-xs tracking-[0.3em] text-red-300">{content.eyebrow}</span>
           </motion.div>
 
           <motion.h1
@@ -55,7 +64,7 @@ export default function Home() {
             transition={{ duration: 1.4, ease: 'easeOut' }}
             className="font-serif text-[20vw] md:text-[14rem] leading-[0.85] tracking-tighter font-bold gradient-text-crimson text-glow"
           >
-            MØMÉ
+            {content.headline}
           </motion.h1>
 
           <motion.p
@@ -64,7 +73,7 @@ export default function Home() {
             transition={{ duration: 1, delay: 0.6 }}
             className="mt-8 font-serif text-2xl md:text-4xl text-white/95 max-w-3xl mx-auto leading-tight"
           >
-            Building Future-Ready Students <span className="italic text-red-400">For Tomorrow.</span>
+            {content.subheadline}
           </motion.p>
 
           <motion.p
@@ -73,7 +82,7 @@ export default function Home() {
             transition={{ duration: 1, delay: 1 }}
             className="mt-6 text-white/60 max-w-2xl mx-auto text-base md:text-lg leading-relaxed"
           >
-            A futuristic educational ecosystem fusing creativity, entrepreneurship, leadership and AI awareness. Powered by the flagship FSME program.
+            {content.intro}
           </motion.p>
 
           <motion.div
@@ -83,10 +92,10 @@ export default function Home() {
             className="mt-12 flex flex-col sm:flex-row items-center justify-center gap-4"
           >
             <Link href="/fsme" className="btn-premium group px-8 py-4 rounded-full gradient-crimson glow-crimson text-white font-medium flex items-center gap-2 hover:scale-105 transition">
-              Discover FSME <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition" />
+              {content.ctaPrimary} <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition" />
             </Link>
             <Link href="/partnership" className="btn-premium px-8 py-4 rounded-full glass border border-white/10 hover:border-red-500/40 text-white font-medium">
-              Partner With MØMÉ
+              {content.ctaSecondary}
             </Link>
           </motion.div>
 

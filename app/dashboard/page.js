@@ -20,6 +20,10 @@ export default function Dashboard() {
   const [playingId, setPlayingId] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const fileRef = useRef(null);
+  const [xpData, setXpData] = useState({ xp: 0, level: 1, progress: 0, events: [] });
+  const [group, setGroup] = useState(null);
+  const [groupCode, setGroupCode] = useState('');
+  const [groupName, setGroupName] = useState('');
 
   useEffect(() => {
     const t = localStorage.getItem('mome_token');
@@ -30,12 +34,39 @@ export default function Dashboard() {
 
   const load = async () => {
     if (!token) return;
-    const res = await fetch('/api/videos', { headers: { Authorization: `Bearer ${token}` } });
-    const data = await res.json();
-    setVideos(data.items || []);
+    const [vRes, xpRes, gRes] = await Promise.all([
+      fetch('/api/videos', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+      fetch('/api/me/xp', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+      fetch('/api/groups/me', { headers: { Authorization: `Bearer ${token}` } }).then(r => r.json()),
+    ]);
+    setVideos(vRes.items || []);
+    setXpData(xpRes);
+    setGroup(gRes.group);
     setLoading(false);
   };
   useEffect(() => { if (token) load(); }, [token]);
+
+  const createGroup = async () => {
+    if (!groupName.trim()) { toast.error('Enter group name'); return; }
+    const res = await fetch('/api/groups', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ name: groupName }) });
+    const data = await res.json();
+    if (res.ok) { toast.success(`Group created! Share code: ${data.group.code}`); setGroupName(''); load(); }
+    else toast.error(data.error);
+  };
+  const joinGroup = async () => {
+    if (!groupCode.trim()) { toast.error('Enter group code'); return; }
+    const res = await fetch('/api/groups/join', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: JSON.stringify({ code: groupCode }) });
+    const data = await res.json();
+    if (res.ok) { toast.success('Joined group!'); setGroupCode(''); load(); }
+    else toast.error(data.error);
+  };
+  const leaveGroup = async () => {
+    if (!window.confirm('Leave this group?')) return;
+    const res = await fetch('/api/groups/leave', { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    const data = await res.json();
+    if (res.ok) { toast.success('Left group'); load(); }
+    else toast.error(data.error || 'Failed');
+  };
 
   const upload = async (e) => {
     e.preventDefault();
@@ -149,6 +180,91 @@ export default function Dashboard() {
           )}
 
           <div className={canUpload ? 'lg:col-span-3' : 'lg:col-span-5'}>
+            {/* XP Card */}
+            <div className="grid md:grid-cols-2 gap-4 mb-6">
+              <div className="glass-strong rounded-2xl p-6 border border-red-500/20 gradient-border">
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <div className="text-[10px] tracking-[0.3em] text-red-400 uppercase">XP &amp; Level</div>
+                    <div className="font-serif text-4xl gradient-text-crimson mt-1">Lv {xpData.level}</div>
+                  </div>
+                  <div className="text-right">
+                    <div className="font-serif text-3xl text-white">{(xpData.xp || 0).toLocaleString()}</div>
+                    <div className="text-[10px] tracking-[0.3em] text-white/40 uppercase">Total XP</div>
+                  </div>
+                </div>
+                <div className="w-full h-2 bg-white/5 rounded-full overflow-hidden">
+                  <div className="h-full gradient-crimson transition-all" style={{ width: `${xpData.progress || 0}%` }} />
+                </div>
+                <div className="flex justify-between text-[10px] text-white/40 mt-1.5">
+                  <span>{xpData.prevLevelXp || 0}</span>
+                  <span>Next: Lv {(xpData.level || 1) + 1} at {xpData.nextLevelXp || 100}</span>
+                </div>
+                {(xpData.events || []).length > 0 && (
+                  <div className="mt-4 pt-4 border-t border-white/5">
+                    <div className="text-[10px] tracking-[0.3em] text-white/40 uppercase mb-2">Recent XP</div>
+                    <div className="space-y-1.5">
+                      {(xpData.events || []).slice(0, 3).map((e, i) => (
+                        <div key={i} className="flex items-center justify-between text-xs">
+                          <span className="text-white/70 truncate flex-1">{e.reason}</span>
+                          <span className="text-red-300 font-medium shrink-0 ml-2">+{e.amount}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Group Panel */}
+              <div className="glass-strong rounded-2xl p-6 border border-white/10">
+                <div className="text-[10px] tracking-[0.3em] text-red-400 uppercase mb-3">Your Group</div>
+                {group ? (
+                  <>
+                    <div className="font-serif text-2xl mb-1">{group.name}</div>
+                    <div className="text-xs text-white/50 mb-3">Code: <code className="text-red-300">{group.code}</code> · {group.members.length}/5 members</div>
+                    <div className="space-y-1.5 mb-4">
+                      {group.members.map(m => (
+                        <div key={m.id} className="flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <div className="w-6 h-6 rounded-full gradient-crimson flex items-center justify-center text-[10px] font-bold shrink-0">{m.name?.[0]?.toUpperCase()}</div>
+                            <span className="text-white/80 truncate">{m.name}</span>
+                          </div>
+                          <span className="text-red-300 shrink-0 ml-2">{(m.xp || 0).toLocaleString()} XP</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex items-center justify-between pt-3 border-t border-white/5">
+                      <div>
+                        <div className="text-[10px] tracking-[0.3em] text-white/40 uppercase">Total</div>
+                        <div className="font-serif text-xl gradient-text-crimson">{(group.totalXp || 0).toLocaleString()} XP</div>
+                      </div>
+                      {(group.members.length >= 2 && !group.adminUnlocked) ? (
+                        <div className="text-right">
+                          <div className="text-[9px] tracking-[0.25em] text-amber-400 uppercase">Locked</div>
+                          <div className="text-[10px] text-white/40">Ask admin to leave</div>
+                        </div>
+                      ) : (
+                        <button onClick={leaveGroup} className="text-xs text-white/40 hover:text-red-400">Leave</button>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-3">
+                    <p className="text-white/55 text-sm">Form a team of 5 and climb together.</p>
+                    <div className="flex gap-2">
+                      <input value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="New group name" className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-red-500/50" />
+                      <button onClick={createGroup} className="px-3 py-2 rounded-lg gradient-crimson text-xs whitespace-nowrap">Create</button>
+                    </div>
+                    <div className="text-center text-xs text-white/40">or</div>
+                    <div className="flex gap-2">
+                      <input value={groupCode} onChange={(e) => setGroupCode(e.target.value.toUpperCase())} placeholder="Group code" className="flex-1 bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-red-500/50 uppercase" />
+                      <button onClick={joinGroup} className="px-3 py-2 rounded-lg glass border border-white/10 hover:border-red-500/30 text-xs whitespace-nowrap">Join</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div className="flex items-center gap-3 mb-6">
               <Video className="w-5 h-5 text-red-400" />
               <h2 className="font-serif text-2xl">Your Submissions ({videos.length})</h2>

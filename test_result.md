@@ -350,6 +350,102 @@ backend:
           agent: "testing"
           comment: "Phase 4: All 3 regression tests passed: (1) POST /api/ai/chat working, (2) POST /api/forms/contact working, (3) GET /api/admin/stats working. No regressions detected. All previous endpoints still functioning correctly after Phase 4 video system implementation."
 
+  - task: "Daily login XP bonus (POST /api/auth/login)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 5: All 5 test cases passed: (1) Super admin login returns loginBonus=0 (correctly no bonus for staff), (2) Student first login returns loginBonus=50, (3) GET /me/xp shows XP>=50 and level>=1 with 'Daily login bonus' event, (4) Second login same day returns loginBonus=0 (no double-award), (5) XP events correctly logged. Daily login bonus working perfectly - awards 50 XP once per calendar day for students/teachers only."
+
+  - task: "Auto +5 XP on video submission (POST /api/videos/upload)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 5: All 3 test cases passed: (1) Video upload successful, (2) XP increased by exactly 5 after upload, (3) XP events contain 'Video submission' entry with amount=5. Auto XP award working perfectly - every video upload automatically awards +5 XP to uploader."
+
+  - task: "XP Award endpoint with negative/teacher/group support (POST /api/admin/xp/award)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 5: All 10 test cases passed: (1) Award +100 XP to video uploader successful, verified in XP events, (2) Award -30 XP penalty successful, verified in XP events, (3) Award 0 XP correctly rejected with 400, (4) Award 99999 XP (out of range) correctly rejected with 400, (5) Student attempting to award XP correctly rejected with 403, (6) Teacher user created successfully, (7) Teacher login successful, (8) Teacher can award XP (200 success), (9) Group bulk award: 3 members each received +25 XP, (10) All members verified to have received XP. Teachers and staff can now award XP, negative amounts supported (-10000 to 10000, not 0), group bulk awards working perfectly."
+
+  - task: "Groups system (POST /api/groups, POST /api/groups/join, POST /api/groups/leave, GET /api/groups/me)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 5: All 8 test cases passed: (1) Create group returns group with code, (2) Student-2 join group successful, (3) Student-3 join group successful, (4) Leave locked group (2+ members) correctly rejected with 403 'Group is locked', (5) After admin unlock, leave successful, (6) Group dissolved, members have no group, (7) New group created for XP test with 3 members, (8) Group full (max 5) correctly rejected with 400. Group lock working perfectly - once 2+ members, requires admin unlock to leave."
+
+  - task: "Admin Groups Management (GET /api/admin/groups, POST/DELETE/PATCH)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 5: All 7 test cases passed: (1) GET /admin/groups returns enriched groups with members array and totalXp, (2) POST /admin/groups/{id}/members adds member successfully, verified 4 members, (3) DELETE /admin/groups/{id}/members/{userId} removes member successfully, (4) PATCH /admin/groups/{id} with adminUnlocked=true unlocks group, (5) PATCH /admin/groups/{id} with name='Renamed Squad' renames group, verified new name, (6) DELETE /admin/groups/{id} dissolves group, (7) Verified members have groupId unset after dissolution. All admin group management endpoints working perfectly."
+
+  - task: "Site Content Manager (GET /api/admin/site-content, PUT /api/admin/site-content/{key}, GET /api/site-content/{key})"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 5: All 3 test cases passed: (1) GET /admin/site-content returns array of content items, (2) PUT /admin/site-content/page_home with content={headline:'TEST HEADLINE'} successful, (3) GET /site-content/page_home (public, no auth) returns content with headline='TEST HEADLINE'. Site content manager working perfectly - admin can update, public can read."
+
+  - task: "Founder Photo endpoints (POST /api/admin/founder-photo, GET /api/founder-photo)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 5: All 3 test cases passed: (1) POST /admin/founder-photo with PNG returns success with URL, (2) GET /founder-photo returns 200 with Content-Type image/png, (3) Upload oversized file (11MB) correctly rejected with 400. Founder photo upload and retrieval working perfectly with 10MB size limit."
+
+  - task: "Phase 5 Regression Tests"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 5: All 5 regression tests passed: (1) POST /api/auth/signup working, (2) POST /api/auth/login working, (3) POST /api/ai/chat working, (4) POST /api/forms/contact working, (5) GET /api/admin/stats working. No regressions detected. All previous endpoints still functioning correctly after Phase 5 XP and Groups implementation."
+
 frontend:
   - task: "Cinematic public site (7 pages)"
     implemented: true
@@ -402,7 +498,7 @@ frontend:
 metadata:
   created_by: "main_agent"
   version: "1.0"
-  test_sequence: 4
+  test_sequence: 5
 
 test_plan:
   current_focus: []
@@ -412,6 +508,8 @@ test_plan:
 
 agent_communication:
     - agent: "main"
+      message: "Phase 5 (XP, Groups, Content Manager, Evaluation, Founder Photo). New / changed backend endpoints to test: (1) POST /api/auth/login now returns loginBonus and adds 50 XP once per calendar day for students/teachers, (2) POST /api/videos/upload now auto-awards +5 XP to uploader (logged in xp_events), (3) POST /api/admin/xp/award now: teachers may award too, supports negative amounts (-10000..10000, not 0), and supports groupId for bulk group award, (4) POST /api/groups/leave returns 403 when group has 2+ members unless adminUnlocked=true, (5) GET /api/admin/groups returns enriched groups with members + totalXp (staff only), (6) POST /api/admin/groups/:id/members adds member, DELETE /api/admin/groups/:id/members/:userId removes, PATCH /api/admin/groups/:id renames or unlocks, DELETE /api/admin/groups/:id dissolves, (7) GET /api/admin/site-content lists all keys, (8) POST /api/admin/founder-photo + GET /api/founder-photo already existed - reverify with new file. Use credentials Pavitra@2009 / pavitrasharma5654@gmail.com. Also test that existing endpoints (login, signup, videos, AI, forms) still work."
+    - agent: "main"
       message: "Phase 4 video system complete. New endpoints to test: POST /api/videos/upload (multipart, teacher/student only, 200MB limit), GET /api/videos (list own or all if staff), GET /api/videos/showcase (public), GET /api/videos/{id}/stream (Range header + ?token=query for video tag, public if isShowcase), GET /api/admin/videos (staff), PATCH /api/admin/videos/{id}/showcase (super_admin only, toggles isShowcase + status), PATCH /api/admin/videos/{id}/status (staff), DELETE /api/admin/videos/{id} (staff), DELETE /api/videos/{id} (owner or staff). New roles added: admin and expert (staff alongside super_admin). Test that: 1) student can upload, teacher can upload, super_admin/admin/expert cannot upload (only consume), 2) stream returns 206 with Content-Range when Range header set, 3) showcase toggle promotes status to approved automatically, 4) public showcase endpoint requires no auth, 5) admin can delete any video, owner can delete own, 6) email sent to themomentis.mome on upload, 7) all existing endpoints still work."
     - agent: "testing"
       message: "✅ ALL BACKEND TESTS PASSED (6/6 test groups, 100% success rate). Tested 13 API endpoints with 25+ individual test cases. Key results: (1) AI Chat working with quality FSME responses, (2) Auth signup/login/me all working with proper validation, (3) All 3 form submissions working with fast response times (<0.25s), (4) All admin endpoints properly protected and functional. No critical issues found. Backend is production-ready."
@@ -419,3 +517,5 @@ agent_communication:
       message: "✅ PHASE 3 BACKEND TESTS COMPLETED (32/33 tests passed, 97% success rate). Tested 6 new endpoints + 10 regression tests. All Phase 3 features working: (1) DELETE submission - working with proper auth checks, (2) DELETE single conversation - working, (3) DELETE all conversations - working, (4) DELETE user - working with self-deletion and founder protection, (5) Forgot password - working with email enumeration prevention, (6) Reset password - working with token validation. All regression tests passed - no breaking changes. Note: Super admin password was reset during testing using forgot-password flow. One minor test expectation issue: founder deletion protection returns 'cannot delete your own account' when logged in as founder (correct behavior, self-deletion check has priority)."
     - agent: "testing"
       message: "✅ PHASE 4 VIDEO BACKEND TESTS COMPLETED (28/28 tests passed, 100% success rate). Tested all 20 video endpoint scenarios + 3 regression tests. All Phase 4 video features working perfectly: (1) Video upload - teachers/students can upload, staff correctly rejected with 403, (2) Video streaming - Range header support working (206 responses), token query param working, authorization working, (3) Video listing - role-based filtering working (students see only own, staff see all), (4) Showcase management - super_admin can toggle, auto-promotes to approved status, public access working, (5) Video deletion - owners can delete own, staff can delete any, proper 403 for unauthorized, (6) Email notifications sent on upload (fire-and-forget pattern confirmed), (7) All regression tests passed - no breaking changes. New roles (admin, expert) working as staff alongside super_admin. Video system is production-ready."
+    - agent: "testing"
+      message: "✅ PHASE 5 BACKEND TESTS COMPLETED (54/54 tests passed, 100% success rate). Tested all Phase 5 XP, Groups, Site Content, and Founder Photo features. All features working perfectly: (1) Daily login XP bonus - awards 50 XP once per day for students/teachers, super_admin correctly gets 0, no double-award same day, (2) Auto +5 XP on video submission - working, logged in xp_events, (3) XP Award endpoint - positive/negative amounts working (-10000 to 10000, not 0), teachers can award, group bulk awards working (3 members each got +25 XP), (4) Groups - create/join/leave working, group lock working (2+ members requires admin unlock), max 5 members enforced, (5) Admin Groups Management - GET returns enriched groups with members+totalXp, POST adds member, DELETE removes member, PATCH renames/unlocks, DELETE dissolves group, (6) Site Content Manager - admin can list/update, public can read, (7) Founder Photo - upload/retrieve working, 10MB limit enforced, (8) All 5 regression tests passed - no breaking changes. Phase 5 backend is production-ready."

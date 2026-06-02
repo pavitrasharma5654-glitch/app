@@ -22,8 +22,13 @@ export default function Login() {
       if (!res.ok) { toast.error(data.error || 'Login failed'); return; }
       localStorage.setItem('mome_token', data.token);
       localStorage.setItem('mome_user', JSON.stringify(data.user));
-      toast.success(`Welcome back, ${data.user.name}.`);
-      router.push(data.user.role === 'super_admin' ? '/admin' : '/');
+      if (data.loginBonus && data.loginBonus > 0) {
+        toast.success(`Welcome back, ${data.user.name}.   +${data.loginBonus} XP daily login bonus.`, { duration: 5000 });
+      } else {
+        toast.success(`Welcome back, ${data.user.name}.`);
+      }
+      const role = data.user.role;
+      router.push(['super_admin', 'admin', 'expert'].includes(role) ? '/admin' : '/dashboard');
     } catch { toast.error('Network error'); }
     finally { setLoading(false); }
   };

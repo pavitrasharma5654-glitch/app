@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle, Video, Play, Eye, Star, UserPlus, BookOpen, Save, Plus, X } from 'lucide-react';
+import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle, Video, Play, Eye, Star, UserPlus, BookOpen, Save, Plus, X, Layers, FileEdit, Upload, Image as ImageIcon, Award, TrendingDown, Lock, Unlock } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 
@@ -23,6 +23,8 @@ export default function Admin() {
   const [showCreateUser, setShowCreateUser] = useState(false);
   const [fsmeContent, setFsmeContent] = useState(null);
   const [savingCurriculum, setSavingCurriculum] = useState(false);
+  const [groups, setGroups] = useState([]);
+  const [evaluating, setEvaluating] = useState(null); // video being evaluated
 
   useEffect(() => {
     const t = localStorage.getItem('mome_token');
@@ -37,14 +39,15 @@ export default function Admin() {
 
   const loadAll = async () => {
     if (!token) return;
-    const [s, sub, us, c, v] = await Promise.all([
+    const [s, sub, us, c, v, g] = await Promise.all([
       fetch('/api/admin/stats', { headers: headers() }).then(r => r.json()).catch(() => ({})),
       fetch('/api/admin/submissions', { headers: headers() }).then(r => r.json()).catch(() => ({})),
       fetch('/api/admin/users', { headers: headers() }).then(r => r.json()).catch(() => ({})),
       fetch('/api/admin/conversations', { headers: headers() }).then(r => r.json()).catch(() => ({})),
       fetch('/api/admin/videos', { headers: headers() }).then(r => r.json()).catch(() => ({})),
+      fetch('/api/admin/groups', { headers: headers() }).then(r => r.json()).catch(() => ({})),
     ]);
-    setStats(s); setSubmissions(sub.items || []); setUsers(us.items || []); setConvos(c.items || []); setVideos(v.items || []);
+    setStats(s); setSubmissions(sub.items || []); setUsers(us.items || []); setConvos(c.items || []); setVideos(v.items || []); setGroups(g.items || []);
     setLoading(false);
   };
 
@@ -98,6 +101,18 @@ export default function Admin() {
       toast.success(newVal ? 'Video featured publicly' : 'Removed from showcase');
       setVideos(videos.map(v => v.id === id ? { ...v, isShowcase: newVal, status: newVal ? 'approved' : v.status } : v));
     } else toast.error('Failed');
+  };
+
+  const awardXp = async (video) => {
+    // Replaced by EvaluateVideoModal. Kept as fallback for quick prompt.
+    const amount = window.prompt(`Award XP to ${video.uploaderName}?`, '50');
+    if (!amount) return;
+    const amt = parseInt(amount, 10);
+    if (isNaN(amt) || amt === 0) { toast.error('Invalid amount'); return; }
+    const reason = window.prompt('Reason:', `For: ${video.title}`) || 'Video review';
+    const res = await fetch('/api/admin/xp/award', { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers() }, body: JSON.stringify({ videoId: video.id, amount: amt, reason }) });
+    if (res.ok) toast.success(`${amt > 0 ? '+' : ''}${amt} XP applied`);
+    else toast.error('Failed');
   };
 
   const createUser = async (data) => {
@@ -178,8 +193,11 @@ export default function Admin() {
                   { id: 'videos', label: `Videos (${videos.length})`, icon: Video },
                   { id: 'submissions', label: `Applications (${submissions.length})`, icon: FileText },
                   { id: 'users', label: `Users (${users.length})`, icon: Users },
+                  { id: 'groups', label: `Groups (${groups.length})`, icon: Layers },
                   { id: 'staff', label: 'Staff Management', icon: Shield, superOnly: true },
                   { id: 'curriculum', label: 'FSME Curriculum', icon: BookOpen, superOnly: true },
+                  { id: 'content', label: 'Page Content', icon: FileEdit, superOnly: true },
+                  { id: 'founder', label: 'Founder Photo', icon: UserIcon, superOnly: true },
                   { id: 'ai', label: `AI Chats (${convos.length})`, icon: MessageSquare },
                 ].filter(t => !t.superOnly || user.role === 'super_admin').map(t => (
                   <button key={t.id} onClick={() => setTab(t.id)} className={`px-4 py-2 rounded-full text-sm flex items-center gap-2 transition ${tab === t.id ? 'gradient-crimson text-white' : 'glass border border-white/10 text-white/70 hover:border-red-500/30'}`}>
@@ -243,6 +261,9 @@ export default function Admin() {
                                     <Star className="w-3.5 h-3.5" /> {v.isShowcase ? 'Unfeature' : 'Feature Live'}
                                   </button>
                                 )}
+                                <button onClick={() => setEvaluating(v)} className="px-3 py-1.5 rounded-full glass border border-amber-500/30 text-amber-300 hover:bg-amber-500/10 text-xs flex items-center gap-1.5">
+                                  <Award className="w-3.5 h-3.5" /> Evaluate
+                                </button>
                                 <button onClick={() => deleteVideoFn(v.id)} className="opacity-60 hover:opacity-100 hover:text-red-400 transition p-2 rounded-lg hover:bg-red-500/10">
                                   <Trash2 className="w-4 h-4" />
                                 </button>
@@ -433,6 +454,18 @@ export default function Admin() {
               )}
 
 
+              {tab === 'groups' && (
+                <GroupsManager token={token} groups={groups} users={users} reload={loadAll} />
+              )}
+
+              {tab === 'content' && user.role === 'super_admin' && (
+                <ContentManager token={token} />
+              )}
+
+              {tab === 'founder' && user.role === 'super_admin' && (
+                <FounderPhotoEditor token={token} />
+              )}
+
               {tab === 'ai' && (
                 <>
                   {convos.length > 0 && (
@@ -497,10 +530,481 @@ export default function Admin() {
 
       {showCreateUser && <CreateUserModal onClose={() => setShowCreateUser(false)} onCreate={createUser} />}
 
+      {evaluating && <EvaluateVideoModal video={evaluating} token={token} onClose={() => { setEvaluating(null); loadAll(); }} />}
+
       <Footer />
     </div>
   );
 }
+
+// =============== EVALUATE VIDEO MODAL ===============
+function EvaluateVideoModal({ video, token, onClose }) {
+  const [amount, setAmount] = useState(50);
+  const [reason, setReason] = useState('Excellent work, creativity and effort.');
+  const [status, setStatus] = useState(video.status || 'pending');
+  const [submitting, setSubmitting] = useState(false);
+
+  const presets = [
+    { v: 100, label: 'Outstanding', color: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30' },
+    { v: 50, label: 'Great', color: 'bg-blue-500/20 text-blue-300 border-blue-500/30' },
+    { v: 25, label: 'Good', color: 'bg-amber-500/20 text-amber-300 border-amber-500/30' },
+    { v: 10, label: 'Encouraged', color: 'bg-white/10 text-white/80 border-white/20' },
+    { v: -25, label: 'Needs Work', color: 'bg-orange-500/20 text-orange-300 border-orange-500/30' },
+    { v: -50, label: 'Penalty', color: 'bg-red-500/20 text-red-300 border-red-500/30' },
+  ];
+
+  const submit = async () => {
+    setSubmitting(true);
+    try {
+      // 1. Update status
+      if (status !== video.status) {
+        await fetch(`/api/admin/videos/${video.id}/status`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ status }),
+        });
+      }
+      // 2. Award/reduce XP
+      const amt = parseInt(amount, 10);
+      if (amt && amt !== 0) {
+        const res = await fetch('/api/admin/xp/award', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ videoId: video.id, amount: amt, reason }),
+        });
+        if (!res.ok) {
+          const j = await res.json();
+          toast.error(j.error || 'Failed to award XP');
+          setSubmitting(false);
+          return;
+        }
+      }
+      toast.success(`Evaluation saved. ${amt > 0 ? `+${amt}` : amt} XP to ${video.uploaderName}.`);
+      onClose();
+    } catch { toast.error('Network error'); }
+    finally { setSubmitting(false); }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm" onClick={onClose}>
+      <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} onClick={(e) => e.stopPropagation()} className="glass-strong rounded-3xl border border-red-500/30 max-w-2xl w-full p-8 max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-6">
+          <div>
+            <div className="text-xs tracking-[0.4em] text-red-400 mb-2">— EVALUATE SUBMISSION</div>
+            <h3 className="font-serif text-3xl gradient-text-metal">{video.title}</h3>
+            <p className="text-white/55 text-sm mt-1">{video.uploaderName} · {video.category}</p>
+          </div>
+          <button onClick={onClose} className="p-2 text-white/60 hover:text-white"><X className="w-5 h-5" /></button>
+        </div>
+
+        <div className="space-y-5">
+          <div>
+            <label className="text-xs tracking-[0.25em] text-white/50 uppercase mb-3 block">Status</label>
+            <div className="flex gap-2 flex-wrap">
+              {['pending', 'approved', 'rejected'].map(s => (
+                <button key={s} onClick={() => setStatus(s)} className={`px-4 py-2 rounded-full text-xs uppercase tracking-[0.2em] transition ${status === s ? 'gradient-crimson text-white' : 'glass border border-white/10 text-white/60 hover:border-red-500/30'}`}>{s}</button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="text-xs tracking-[0.25em] text-white/50 uppercase mb-3 block">Quick XP Presets</label>
+            <div className="grid grid-cols-3 md:grid-cols-6 gap-2">
+              {presets.map(p => (
+                <button key={p.v} onClick={() => { setAmount(p.v); setReason(`${p.label}: ${p.v > 0 ? 'bonus' : 'penalty'} for "${video.title}"`); }} className={`p-3 rounded-xl border text-xs ${amount === p.v ? p.color + ' ring-2 ring-white/30' : p.color + ' opacity-70 hover:opacity-100'}`}>
+                  <div className="font-bold">{p.v > 0 ? `+${p.v}` : p.v}</div>
+                  <div className="text-[10px] mt-0.5">{p.label}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid md:grid-cols-3 gap-4">
+            <label className="block md:col-span-1">
+              <span className="text-xs tracking-[0.25em] text-white/50 uppercase">XP Amount</span>
+              <input type="number" value={amount} onChange={(e) => setAmount(e.target.value)} className="mt-2 w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-red-500/50" />
+              <p className="text-[10px] text-white/40 mt-1">Positive to award, negative to reduce. -10000 to 10000.</p>
+            </label>
+            <label className="block md:col-span-2">
+              <span className="text-xs tracking-[0.25em] text-white/50 uppercase">Reason / Feedback</span>
+              <textarea rows={3} value={reason} onChange={(e) => setReason(e.target.value)} className="mt-2 w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-red-500/50" />
+            </label>
+          </div>
+
+          <div className="flex gap-3 justify-end pt-2 border-t border-white/5 mt-4">
+            <button onClick={onClose} className="px-5 py-2.5 rounded-full glass border border-white/10 text-sm">Cancel</button>
+            <button onClick={submit} disabled={submitting} className="px-6 py-2.5 rounded-full gradient-crimson glow-crimson-sm text-sm flex items-center gap-2 disabled:opacity-50">
+              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Award className="w-4 h-4" /> Save Evaluation</>}
+            </button>
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+}
+
+// =============== FOUNDER PHOTO EDITOR ===============
+function FounderPhotoEditor({ token }) {
+  const [file, setFile] = useState(null);
+  const [preview, setPreview] = useState(`/api/founder-photo?t=${Date.now()}`);
+  const [uploading, setUploading] = useState(false);
+
+  const onPick = (e) => {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    if (f.size > 10 * 1024 * 1024) { toast.error('Max 10MB'); return; }
+    setFile(f);
+    setPreview(URL.createObjectURL(f));
+  };
+
+  const upload = async () => {
+    if (!file) { toast.error('Choose an image'); return; }
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch('/api/admin/founder-photo', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd });
+      const data = await res.json();
+      if (res.ok) {
+        toast.success('Founder photo updated. Live on the Founder page.');
+        setPreview(`/api/founder-photo?t=${Date.now()}`);
+        setFile(null);
+      } else toast.error(data.error || 'Upload failed');
+    } catch { toast.error('Network error'); }
+    finally { setUploading(false); }
+  };
+
+  return (
+    <div>
+      <h2 className="font-serif text-3xl gradient-text-metal mb-2">Founder Photo</h2>
+      <p className="text-white/55 text-sm mb-6">Upload a portrait of Pavitra Sharma. Shown on the public Founder page. PNG, JPG or WEBP up to 10MB.</p>
+      <div className="grid md:grid-cols-2 gap-6">
+        <div className="glass-strong rounded-2xl p-6 border border-red-500/20">
+          <div className="aspect-[4/5] rounded-xl overflow-hidden border border-white/10 bg-black/30 relative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={preview} alt="Founder preview" className="w-full h-full object-cover" />
+          </div>
+        </div>
+        <div className="glass-strong rounded-2xl p-6 border border-white/10 space-y-4">
+          <label className="block">
+            <span className="text-xs tracking-[0.25em] text-white/50 uppercase">Select new photo</span>
+            <input type="file" accept="image/png,image/jpeg,image/webp" onChange={onPick} className="mt-2 w-full text-sm text-white/70 file:mr-4 file:py-2.5 file:px-5 file:rounded-full file:border-0 file:gradient-crimson file:text-white file:cursor-pointer" />
+          </label>
+          {file && (
+            <div className="text-xs text-white/55">
+              {file.name} · {(file.size / (1024*1024)).toFixed(2)} MB
+            </div>
+          )}
+          <button onClick={upload} disabled={uploading || !file} className="w-full px-5 py-3 rounded-full gradient-crimson glow-crimson-sm text-sm flex items-center justify-center gap-2 disabled:opacity-50">
+            {uploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Upload className="w-4 h-4" /> Publish Photo</>}
+          </button>
+          <p className="text-[10px] text-white/40">The image is stored on the server and served via /api/founder-photo for production reliability.</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// =============== GROUPS MANAGER ===============
+function GroupsManager({ token, groups, users, reload }) {
+  const [pickingForGroup, setPickingForGroup] = useState(null);
+
+  const removeMember = async (groupId, userId, userName) => {
+    if (!window.confirm(`Remove ${userName} from this group?`)) return;
+    const res = await fetch(`/api/admin/groups/${groupId}/members/${userId}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    if (res.ok) { toast.success('Member removed'); reload(); }
+    else toast.error('Failed');
+  };
+
+  const addMember = async (groupId, userId) => {
+    const res = await fetch(`/api/admin/groups/${groupId}/members`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ userId }),
+    });
+    const data = await res.json();
+    if (res.ok) { toast.success('Member added'); setPickingForGroup(null); reload(); }
+    else toast.error(data.error || 'Failed');
+  };
+
+  const toggleLock = async (group) => {
+    const next = !group.adminUnlocked;
+    const res = await fetch(`/api/admin/groups/${group.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ adminUnlocked: next }),
+    });
+    if (res.ok) { toast.success(next ? 'Group unlocked. Members can now leave.' : 'Group locked.'); reload(); }
+    else toast.error('Failed');
+  };
+
+  const renameGroup = async (group) => {
+    const name = window.prompt('New group name:', group.name);
+    if (!name || name === group.name) return;
+    const res = await fetch(`/api/admin/groups/${group.id}`, {
+      method: 'PATCH', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ name }),
+    });
+    if (res.ok) { toast.success('Renamed'); reload(); }
+    else toast.error('Failed');
+  };
+
+  const dissolveGroup = async (group) => {
+    if (!window.confirm(`Dissolve "${group.name}" and free all ${group.members?.length || 0} members?`)) return;
+    const res = await fetch(`/api/admin/groups/${group.id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    if (res.ok) { toast.success('Group dissolved'); reload(); }
+    else toast.error('Failed');
+  };
+
+  const awardGroupXp = async (group) => {
+    const amt = window.prompt(`Award/penalize XP to ALL ${group.members?.length || 0} members of "${group.name}".\nEnter amount (negative for penalty):`, '50');
+    if (!amt) return;
+    const amount = parseInt(amt, 10);
+    if (isNaN(amount) || amount === 0) { toast.error('Invalid amount'); return; }
+    const reason = window.prompt('Reason:', amount > 0 ? 'Outstanding team work' : 'No submission this week') || (amount > 0 ? 'Group bonus' : 'Group penalty');
+    const res = await fetch('/api/admin/xp/award', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ groupId: group.id, amount, reason }),
+    });
+    if (res.ok) { toast.success(`${amount > 0 ? '+' : ''}${amount} XP to ${group.members?.length || 0} members.`); reload(); }
+    else toast.error('Failed');
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+        <div>
+          <h2 className="font-serif text-3xl gradient-text-metal">Groups Manager</h2>
+          <p className="text-white/55 text-sm mt-1">Teams of up to 5. Once 2+ members join, a group is locked. Only staff can add or remove members from locked groups.</p>
+        </div>
+      </div>
+
+      {groups.length === 0 ? (
+        <div className="text-center py-16 text-white/40">No groups yet. Students can form their own from their dashboard.</div>
+      ) : (
+        <div className="grid md:grid-cols-2 gap-5">
+          {groups.map(g => {
+            const locked = (g.members?.length || 0) >= 2 && !g.adminUnlocked;
+            return (
+              <div key={g.id} className="glass-strong rounded-2xl p-6 border border-white/10">
+                <div className="flex items-start justify-between mb-4">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <h3 className="font-serif text-2xl">{g.name}</h3>
+                      {locked ? <Lock className="w-4 h-4 text-red-400" /> : <Unlock className="w-4 h-4 text-emerald-400" />}
+                    </div>
+                    <div className="text-xs text-white/50">Code: <code className="text-red-300">{g.code}</code> · {(g.members?.length || 0)}/5 members · {(g.totalXp || 0).toLocaleString()} XP total</div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <button onClick={() => renameGroup(g)} className="p-1.5 rounded-lg hover:bg-white/5 text-white/60 hover:text-white" title="Rename"><FileEdit className="w-4 h-4" /></button>
+                    <button onClick={() => toggleLock(g)} className="p-1.5 rounded-lg hover:bg-white/5 text-white/60 hover:text-white" title={locked ? 'Unlock (allow leave)' : 'Lock'}>{locked ? <Unlock className="w-4 h-4" /> : <Lock className="w-4 h-4" />}</button>
+                    <button onClick={() => dissolveGroup(g)} className="p-1.5 rounded-lg hover:bg-red-500/10 text-white/60 hover:text-red-400" title="Dissolve"><Trash2 className="w-4 h-4" /></button>
+                  </div>
+                </div>
+
+                <div className="space-y-2 mb-4">
+                  {(g.members || []).map(m => (
+                    <div key={m.id} className="flex items-center justify-between bg-black/30 rounded-lg px-3 py-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-7 h-7 rounded-full gradient-crimson flex items-center justify-center text-[10px] font-bold shrink-0">{m.name?.[0]?.toUpperCase()}</div>
+                        <div className="min-w-0">
+                          <div className="text-sm truncate">{m.name}</div>
+                          <div className="text-[10px] text-white/40 truncate">{m.email}</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-xs text-red-300">{(m.xp || 0).toLocaleString()}</span>
+                        <button onClick={() => removeMember(g.id, m.id, m.name)} className="p-1.5 rounded-lg hover:bg-red-500/10 text-white/40 hover:text-red-400"><X className="w-3.5 h-3.5" /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex gap-2 pt-3 border-t border-white/5">
+                  {(g.members?.length || 0) < 5 && (
+                    <button onClick={() => setPickingForGroup(pickingForGroup === g.id ? null : g.id)} className="px-3 py-2 rounded-full glass border border-white/10 hover:border-red-500/30 text-xs flex items-center gap-1.5">
+                      <UserPlus className="w-3.5 h-3.5" /> Add Member
+                    </button>
+                  )}
+                  <button onClick={() => awardGroupXp(g)} className="px-3 py-2 rounded-full glass border border-amber-500/30 text-amber-300 hover:bg-amber-500/10 text-xs flex items-center gap-1.5">
+                    <Award className="w-3.5 h-3.5" /> Group XP
+                  </button>
+                </div>
+
+                {pickingForGroup === g.id && (
+                  <div className="mt-3 bg-black/40 rounded-lg p-3 border border-white/10 max-h-56 overflow-y-auto">
+                    <div className="text-[10px] tracking-[0.25em] text-white/50 uppercase mb-2">Select a student or teacher</div>
+                    {users.filter(u => ['student', 'teacher'].includes(u.role) && !g.members.find(m => m.id === u.id)).slice(0, 30).map(u => (
+                      <button key={u.id} onClick={() => addMember(g.id, u.id)} className="w-full text-left px-3 py-2 rounded-lg hover:bg-white/5 flex items-center justify-between">
+                        <span className="text-sm">{u.name}</span>
+                        <span className="text-[10px] text-white/40">{u.email}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// =============== GLOBAL CONTENT MANAGER ===============
+const CONTENT_TEMPLATES = {
+  home: {
+    label: 'Home Page',
+    fields: [
+      { key: 'eyebrow', label: 'Eyebrow Tag', default: '— THE FUTURE OF EDUCATION' },
+      { key: 'headline', label: 'Headline', default: 'MØMÉ', textarea: false },
+      { key: 'subheadline', label: 'Subheadline', default: 'Mother Of Modern Education', textarea: false },
+      { key: 'intro', label: 'Intro Paragraph', default: 'A futuristic educational ecosystem reshaping how generations learn, think and lead.', textarea: true },
+      { key: 'ctaPrimary', label: 'Primary CTA Text', default: 'Explore FSME' },
+      { key: 'ctaSecondary', label: 'Secondary CTA Text', default: 'Become a Partner' },
+    ],
+  },
+  about: {
+    label: 'About Page',
+    fields: [
+      { key: 'eyebrow', label: 'Eyebrow Tag', default: '— OUR PHILOSOPHY' },
+      { key: 'headline', label: 'Headline', default: 'A school is not a building.' },
+      { key: 'subheadline', label: 'Subheadline', default: 'It is a stance on what humanity should become.' },
+      { key: 'body1', label: 'Body Paragraph 1', default: 'MØMÉ is a movement to reimagine the institutional standard of education.', textarea: true },
+      { key: 'body2', label: 'Body Paragraph 2', default: 'We engineer curriculum, character and confidence as one continuous discipline.', textarea: true },
+    ],
+  },
+  careers: {
+    label: 'Careers Page',
+    fields: [
+      { key: 'eyebrow', label: 'Eyebrow Tag', default: '— JOIN THE MOVEMENT' },
+      { key: 'headline', label: 'Headline', default: 'Build the future of education.' },
+      { key: 'subheadline', label: 'Subheadline', default: 'We hire visionaries, builders and educators.', textarea: true },
+    ],
+  },
+  partnership: {
+    label: 'School Partnership Page',
+    fields: [
+      { key: 'eyebrow', label: 'Eyebrow Tag', default: '— FOR SCHOOLS' },
+      { key: 'headline', label: 'Headline', default: 'Partner with MØMÉ.' },
+      { key: 'subheadline', label: 'Subheadline', default: 'Deploy FSME across your campus.', textarea: true },
+    ],
+  },
+  contact: {
+    label: 'Contact Page',
+    fields: [
+      { key: 'eyebrow', label: 'Eyebrow Tag', default: '— GET IN TOUCH' },
+      { key: 'headline', label: 'Headline', default: 'Speak with MØMÉ.' },
+      { key: 'subheadline', label: 'Subheadline', default: 'Real humans. Refined answers.', textarea: true },
+      { key: 'email', label: 'Contact Email', default: 'themomentis.mome@gmail.com' },
+      { key: 'phone', label: 'Contact Phone', default: '+91 9817034041' },
+    ],
+  },
+  founder: {
+    label: 'Founder Page',
+    fields: [
+      { key: 'eyebrow', label: 'Eyebrow Tag', default: '— THE FOUNDER' },
+      { key: 'name', label: 'Founder Name', default: 'Pavitra Sharma' },
+      { key: 'tagline', label: 'Tagline', default: 'Actor. Author. Entrepreneur. Visionary.' },
+      { key: 'bio1', label: 'Bio Paragraph 1', default: 'Pavitra Sharma is the architect of MØMÉ and its flagship FSME program.', textarea: true },
+      { key: 'bio2', label: 'Bio Paragraph 2', default: 'His vision did not begin with a curriculum. It began with a question.', textarea: true },
+      { key: 'quote', label: 'Pull Quote', default: 'We owe the next generation more than information. We owe them imagination, identity and the institutional courage to use both.', textarea: true },
+    ],
+  },
+};
+
+function ContentManager({ token }) {
+  const [page, setPage] = useState('home');
+  const [content, setContent] = useState({});
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+
+  const loadPage = async (key) => {
+    setLoading(true);
+    try {
+      const r = await fetch(`/api/site-content/page_${key}`);
+      const d = await r.json();
+      const tpl = CONTENT_TEMPLATES[key];
+      const next = {};
+      tpl.fields.forEach(f => { next[f.key] = d.content?.[f.key] ?? f.default; });
+      setContent(next);
+    } catch {
+      const tpl = CONTENT_TEMPLATES[key];
+      const next = {};
+      tpl.fields.forEach(f => { next[f.key] = f.default; });
+      setContent(next);
+    } finally { setLoading(false); }
+  };
+
+  useEffect(() => { loadPage(page); }, [page]);
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/site-content/page_${page}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ content }),
+      });
+      if (res.ok) toast.success(`${CONTENT_TEMPLATES[page].label} published.`);
+      else toast.error('Failed to save');
+    } catch { toast.error('Network error'); }
+    finally { setSaving(false); }
+  };
+
+  const resetToDefault = () => {
+    if (!window.confirm('Reset all fields on this page to their original defaults?')) return;
+    const tpl = CONTENT_TEMPLATES[page];
+    const next = {};
+    tpl.fields.forEach(f => { next[f.key] = f.default; });
+    setContent(next);
+    toast.info('Defaults loaded. Click Publish to save.');
+  };
+
+  const tpl = CONTENT_TEMPLATES[page];
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-6 flex-wrap gap-3">
+        <div>
+          <h2 className="font-serif text-3xl gradient-text-metal">Page Content Manager</h2>
+          <p className="text-white/55 text-sm mt-1">Edit the headline, copy and CTAs of any public page. Changes go live instantly.</p>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={resetToDefault} className="px-4 py-2.5 rounded-full glass border border-white/10 hover:border-red-500/30 text-sm">Reset to Defaults</button>
+          <button onClick={save} disabled={saving} className="px-5 py-2.5 rounded-full gradient-crimson glow-crimson-sm text-sm flex items-center gap-2 disabled:opacity-50">
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <><Save className="w-4 h-4" /> Publish</>}
+          </button>
+        </div>
+      </div>
+
+      <div className="flex gap-2 mb-6 flex-wrap">
+        {Object.entries(CONTENT_TEMPLATES).map(([k, v]) => (
+          <button key={k} onClick={() => setPage(k)} className={`px-4 py-2 rounded-full text-xs uppercase tracking-[0.2em] transition ${page === k ? 'gradient-crimson text-white' : 'glass border border-white/10 text-white/60 hover:border-red-500/30'}`}>
+            {v.label}
+          </button>
+        ))}
+      </div>
+
+      {loading ? (
+        <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-red-400" /></div>
+      ) : (
+        <div className="glass-strong rounded-2xl p-6 border border-white/10 space-y-4">
+          <div className="text-xs tracking-[0.25em] text-red-400 uppercase mb-2">{tpl.label}</div>
+          {tpl.fields.map(f => (
+            <label key={f.key} className="block">
+              <span className="text-[10px] tracking-[0.25em] text-white/50 uppercase">{f.label}</span>
+              {f.textarea ? (
+                <textarea rows={3} value={content[f.key] || ''} onChange={(e) => setContent({...content, [f.key]: e.target.value})} className="mt-1.5 w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-red-500/50" />
+              ) : (
+                <input type="text" value={content[f.key] || ''} onChange={(e) => setContent({...content, [f.key]: e.target.value})} className="mt-1.5 w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-red-500/50" />
+              )}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 function CreateUserModal({ onClose, onCreate }) {
   const [form, setForm] = useState({ name: '', email: '', password: '', role: 'admin' });

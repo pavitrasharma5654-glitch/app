@@ -2,6 +2,7 @@
 import { motion } from 'framer-motion';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import useSiteContent from '@/lib/useSiteContent';
 import { Lightbulb, Rocket, MessageSquare, Crown, Cpu, Wand2, Heart, Smile, Compass } from 'lucide-react';
 
 const values = [
@@ -17,6 +18,13 @@ const values = [
 ];
 
 export default function About() {
+  const { content } = useSiteContent('about', {
+    eyebrow: '— ABOUT',
+    headline: 'MØMÉ',
+    subheadline: 'Mother Of Modern Education',
+    body1: 'MØMÉ is not a school. MØMÉ is a movement. Born from the belief that the world\u2019s classrooms are still preparing students for a century that has already ended, MØMÉ reimagines education as a living, breathing, future-focused ecosystem.',
+    body2: 'We are the mother of a new kind of education.',
+  });
   return (
     <div className="bg-black text-white min-h-screen">
       <Navbar />
@@ -24,11 +32,11 @@ export default function About() {
         <div className="absolute inset-0 bg-grid opacity-30" />
         <div className="relative max-w-6xl mx-auto">
           <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8 }}>
-            <div className="text-xs tracking-[0.4em] text-red-400 mb-6">— ABOUT</div>
-            <h1 className="font-serif text-6xl md:text-8xl gradient-text-crimson text-glow leading-[0.95]">MØMÉ</h1>
-            <p className="font-serif text-2xl md:text-3xl text-white/80 mt-4">Mother Of Modern Education</p>
+            <div className="text-xs tracking-[0.4em] text-red-400 mb-6">{content.eyebrow}</div>
+            <h1 className="font-serif text-6xl md:text-8xl gradient-text-crimson text-glow leading-[0.95]">{content.headline}</h1>
+            <p className="font-serif text-2xl md:text-3xl text-white/80 mt-4">{content.subheadline}</p>
             <p className="text-white/60 mt-8 max-w-3xl text-lg leading-relaxed">
-              MØMÉ is not a school. MØMÉ is a movement. Born from the belief that the world&apos;s classrooms are still preparing students for a century that has already ended, MØMÉ reimagines education as a living, breathing, future-focused ecosystem.
+              {content.body1}
             </p>
           </motion.div>
         </div>

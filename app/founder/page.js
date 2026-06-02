@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import Image from 'next/image';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
+import useSiteContent from '@/lib/useSiteContent';
 import { Drama, BookOpen, Rocket, Eye } from 'lucide-react';
 
 const roles = [
@@ -13,6 +14,14 @@ const roles = [
 ];
 
 export default function Founder() {
+  const { content } = useSiteContent('founder', {
+    eyebrow: '— THE FOUNDER',
+    name: 'Pavitra Sharma',
+    tagline: 'Actor. Author. Entrepreneur. Visionary.',
+    bio1: 'Pavitra Sharma is the architect of MØMÉ and its flagship FSME program. A polymath whose lens moves seamlessly across stage, page, boardroom and classroom, he carries one obsession: building students the world has not yet seen.',
+    bio2: 'His vision did not begin with a curriculum. It began with a question. What if education evolved as fast as the world it prepares us for?',
+    quote: 'We owe the next generation more than information. We owe them imagination, identity and the institutional courage to use both.',
+  });
   return (
     <div className="bg-black text-white min-h-screen">
       <Navbar />
@@ -22,22 +31,22 @@ export default function Founder() {
           <motion.div initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 1 }} className="relative">
             <div className="absolute -inset-6 rounded-3xl bg-gradient-to-br from-red-600/30 via-red-900/20 to-transparent blur-2xl" />
             <div className="relative aspect-[4/5] rounded-3xl overflow-hidden border border-red-500/30 gradient-border glow-crimson-sm">
-              <Image src="/images/founder.png" alt="Pavitra Sharma" fill className="object-cover" priority />
+              <Image src={`/api/founder-photo?t=${Date.now()}`} alt="Pavitra Sharma" fill className="object-cover" priority unoptimized />
               <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
               <div className="absolute bottom-6 left-6 right-6">
                 <div className="text-xs tracking-[0.3em] text-red-300 mb-2">FOUNDER</div>
-                <div className="font-serif text-3xl text-white">Pavitra Sharma</div>
+                <div className="font-serif text-3xl text-white">{content.name}</div>
               </div>
             </div>
           </motion.div>
 
           <motion.div initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.3 }}>
-            <div className="text-xs tracking-[0.4em] text-red-400 mb-6">— THE FOUNDER</div>
-            <h1 className="font-serif text-6xl md:text-7xl gradient-text-crimson text-glow leading-[0.95]">Pavitra Sharma</h1>
-            <p className="font-serif text-xl text-white/70 mt-4 italic">Actor. Author. Entrepreneur. Visionary.</p>
+            <div className="text-xs tracking-[0.4em] text-red-400 mb-6">{content.eyebrow}</div>
+            <h1 className="font-serif text-6xl md:text-7xl gradient-text-crimson text-glow leading-[0.95]">{content.name}</h1>
+            <p className="font-serif text-xl text-white/70 mt-4 italic">{content.tagline}</p>
             <div className="mt-8 space-y-4 text-white/70 leading-relaxed text-lg">
-              <p>Pavitra Sharma is the architect of MØMÉ and its flagship FSME program. A polymath whose lens moves seamlessly across stage, page, boardroom and classroom, he carries one obsession: building students the world has not yet seen.</p>
-              <p>His vision did not begin with a curriculum. It began with a question. <span className="italic text-red-300">What if education evolved as fast as the world it prepares us for?</span></p>
+              <p>{content.bio1}</p>
+              <p>{content.bio2}</p>
               <p>MØMÉ is the answer. FSME is the blueprint.</p>
             </div>
           </motion.div>
@@ -71,9 +80,9 @@ export default function Founder() {
         <div className="max-w-4xl mx-auto text-center">
           <div className="text-6xl font-serif gradient-text-crimson mb-6">“</div>
           <p className="font-serif text-3xl md:text-4xl text-white/90 leading-snug italic">
-            We owe the next generation more than information. We owe them imagination, identity and the institutional courage to use both.
+            {content.quote}
           </p>
-          <div className="mt-8 text-red-300 tracking-[0.3em] text-xs">— PAVITRA SHARMA</div>
+          <div className="mt-8 text-red-300 tracking-[0.3em] text-xs">— {content.name?.toUpperCase()}</div>
         </div>
       </section>
 
