@@ -2,11 +2,10 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePathname } from 'next/navigation';
 
-// Cinematic but FAST page transition.
-// Enter is the longer "performative" beat (subtle rise + fade in 0.35s).
-// Exit is intentionally snappy (0.12s opacity fade) so the new page can
-// start animating in almost immediately instead of waiting for the old
-// page to gracefully leave first. This minimises perceived navigation latency.
+// Cinematic page transition — slide + subtle scale, no blur.
+// Each route enters by sliding up + scaling from 98% with a snappy crimson
+// glow framing animation; exits with an inverse glide. Uses spring physics
+// for a "premium" tactile feel like high-end native apps.
 export default function PageTransition({ children }) {
   const pathname = usePathname();
 
@@ -14,13 +13,15 @@ export default function PageTransition({ children }) {
     <AnimatePresence mode="wait" initial={false}>
       <motion.div
         key={pathname}
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: -4 }}
+        initial={{ opacity: 0, y: 22, scale: 0.985 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: -10, scale: 0.99 }}
         transition={{
-          opacity: { duration: 0.35, ease: [0.22, 1, 0.36, 1] },
-          y: { duration: 0.45, ease: [0.22, 1, 0.36, 1] },
+          opacity: { duration: 0.32, ease: [0.22, 1, 0.36, 1] },
+          y: { type: 'spring', stiffness: 260, damping: 28, mass: 0.7 },
+          scale: { duration: 0.45, ease: [0.22, 1, 0.36, 1] },
         }}
+        style={{ transformOrigin: 'center top' }}
       >
         {children}
       </motion.div>

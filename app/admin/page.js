@@ -357,6 +357,8 @@ export default function Admin() {
                                 <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value)} className="bg-black border border-white/10 rounded-lg px-2 py-1 text-xs">
                                   <option value="student">Student</option>
                                   <option value="teacher">Teacher</option>
+                                  <option value="expert">Expert</option>
+                                  <option value="admin">Admin</option>
                                   <option value="super_admin">Super Admin</option>
                                 </select>
                                 <button onClick={() => deleteUser(u.id, u.name)} disabled={u.id === user.id} className="opacity-60 hover:opacity-100 hover:text-red-400 disabled:opacity-20 disabled:cursor-not-allowed transition p-1.5 rounded-lg hover:bg-red-500/10" aria-label="Delete user">

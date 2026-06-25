@@ -518,6 +518,90 @@ backend:
           agent: "testing"
           comment: "Phase 6: All 5 regression tests passed. (1) Daily login bonus still working - 50 XP awarded once per day for students/teachers, (2) Group lock still enforced - 2+ members requires admin unlock to leave (403 'Group is locked'), (3) POST /api/admin/founder-photo still working - photo upload successful, (4) GET /api/auth/me still working - returns user info with valid token, (5) GET /api/site-content/page_home still working - public content accessible without auth. No regressions detected. All previous endpoints still functioning correctly after Phase 6 implementation."
 
+  - task: "Students-only daily login bonus (POST /api/auth/login)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 7: All 7 test cases passed. (1) Brand-new student signup successful, (2) Student login returns loginBonus=50, (3) GET /api/me/xp shows 'Daily login bonus' event, (4) Super admin creates TEACHER via POST /api/admin/users, (5) Teacher login returns loginBonus=0 (no XP for teachers), (6) GET /api/me/xp for teacher returns 0, (7) Super admin login returns loginBonus=0. Students-only login bonus working perfectly - only students receive 50 XP daily login bonus, teachers and staff get 0."
+
+  - task: "Students-only video submission XP (POST /api/videos/upload)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 7: All 4 test cases passed. (1) Student uploads video successfully, (2) GET /api/me/xp shows +5 XP from submission, (3) Teacher uploads video successfully, (4) GET /api/me/xp for teacher shows 0 (no submission XP for teachers). Students-only video submission XP working perfectly - only students receive +5 XP for video uploads, teachers get 0."
+
+  - task: "XP award gated to students (POST /api/admin/xp/award)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 7: All 4 test cases passed. (1) Award XP to teacher userId returns 400 with error 'XP can only be awarded to students.', (2) Award XP to teacher videoId (resolves to teacher uploader) returns 400 with error 'XP can only be awarded to students.', (3) Award XP to student userId returns 200 success, (4) Award XP to super admin userId returns 400 with error 'XP can only be awarded to students.'. XP award gating working perfectly - only students can receive XP awards, all other roles correctly rejected with 400."
+
+  - task: "Group XP only credits student members (POST /api/admin/xp/award with groupId)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 7: All 8 test cases passed. (1) Student-A creates group successfully, (2) Student-B created and joins group, (3) Super admin adds teacher to group via POST /api/admin/groups/:id/members, (4) Award XP to group returns 200 with members=2, skipped=1 (teacher skipped), (5) Student-A XP increased by +30, (6) Student-B XP increased by +30, (7) Teacher XP unchanged (still 0). Group XP filtering working perfectly - only student members receive XP, non-student members (teacher) correctly skipped and reported in response."
+
+  - task: "Teacher can update video status (PATCH /api/admin/videos/:id/status)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 7: All 3 test cases passed. (1) Teacher PATCH /api/admin/videos/:id/status with status='approved' returns 200 success, (2) Student PATCH /api/admin/videos/:id/status returns 403 forbidden, (3) GET /api/admin/videos confirms reviewedBy, reviewedByName, and reviewedAt fields are set. Teacher video status update working perfectly - teachers can now update video status (in addition to staff), students correctly blocked with 403, reviewedBy fields properly set."
+
+  - task: "Teachers see student submissions (GET /api/videos)"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 7: All 3 test cases passed. (1) Teacher GET /api/videos returns own uploads + all student submissions (student-A and student-B videos) - found 6 videos total, (2) Student-A GET /api/videos returns only own uploads (1 video), does not include student-B or teacher videos, (3) Super admin GET /api/videos returns all videos (6 videos). Role-based video filtering working perfectly - teachers see own + all student submissions for review, students see only own, staff see everything."
+
+  - task: "Phase 7 Regression Tests"
+    implemented: true
+    working: true
+    file: "/app/app/api/[[...path]]/route.js"
+    stuck_count: 0
+    priority: "high"
+    needs_retesting: false
+    status_history:
+        - working: true
+          agent: "testing"
+          comment: "Phase 7: All 5 regression tests passed. (1) POST /api/admin/users/role successfully changes student→teacher role, (2) Verified role changed to teacher in database, (3) GET /api/admin/users returns 36 users with current roles, (4) Private chat send message (student→teacher) working, (5) Private chat read message (teacher) working - found 1 message. No regressions detected. All previous endpoints still functioning correctly after Phase 7 implementation."
+
 frontend:
   - task: "Cinematic public site (7 pages)"
     implemented: true
@@ -570,13 +654,19 @@ frontend:
 metadata:
   created_by: "main_agent"
   version: "1.0"
-  test_sequence: 6
+  test_sequence: 7
 
 test_plan:
   current_focus: []
   stuck_tasks: []
   test_all: false
   test_priority: "high_first"
+
+agent_communication:
+    - agent: "main"
+      message: "Phase 7 (Role-based dashboards + students-only XP). Backend changes to verify: (1) POST /api/auth/login — loginBonus is 50 ONLY when role=='student'. Teachers and staff get 0. (2) POST /api/videos/upload — auto +5 XP only when uploader.role=='student'. Teacher uploads must NOT add an xp_events row. (3) POST /api/admin/xp/award — if target user.role != 'student' returns 400 'XP can only be awarded to students.' Tested via direct userId AND via videoId resolution. (4) groupId-based award only credits student members (response should include skipped count for non-students). (5) PATCH /api/admin/videos/:id/status — now allowed for teacher (in addition to staff). Sets reviewedBy/reviewedByName/reviewedAt fields. Student must still 403. (6) GET /api/videos — teacher returns own uploads + all student uploads (uploaderRole=='student'); students see only own; staff see all. (7) Existing regression: POST /api/admin/users/role still works for all 5 roles (Users tab dropdown UI bug was a front-end issue and is now fixed). Use super admin pavitrasharma5654@gmail.com / Pavi@2009. Skip retesting already-covered Phase 5/6 cases unless overlap."
+    - agent: "testing"
+      message: "✅ PHASE 7 BACKEND TESTS COMPLETED (34/34 tests passed, 100% success rate). Tested all Phase 7 students-only XP, teacher permissions, and role-based filtering features. All features working perfectly: (1) Students-only daily login bonus - students get 50 XP, teachers and staff get 0, 'Daily login bonus' event logged correctly, (2) Students-only video submission XP - students get +5 XP on upload, teachers get 0, (3) XP award gated to students - awards to teacher userId/videoId correctly rejected with 400 'XP can only be awarded to students', awards to student userId work (200), awards to super admin correctly rejected with 400, (4) Group XP only credits student members - group with 2 students + 1 teacher awarded XP, response shows members=2, skipped=1, both students received +30 XP, teacher XP unchanged (0), (5) Teacher can update video status - teacher PATCH /api/admin/videos/:id/status returns 200, student correctly blocked with 403, reviewedBy/reviewedByName/reviewedAt fields properly set, (6) Teachers see student submissions - teacher GET /api/videos returns own + all student uploads (6 videos), student sees only own (1 video), super admin sees all (6 videos), (7) All 5 regression tests passed - role changes working, GET /api/admin/users working, private chat working. No regressions detected. Phase 7 backend is production-ready."
 
 agent_communication:
     - agent: "main"

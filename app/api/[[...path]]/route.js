@@ -94,9 +94,9 @@ async function handler(req, { params }) {
         role = 'super_admin';
         await db.collection('users').updateOne({ id: user.id }, { $set: { role } });
       }
-      // Daily login XP bonus: +50 XP once per calendar day (students/teachers only)
+      // Daily login XP bonus: +50 XP once per calendar day (STUDENTS ONLY)
       let loginBonus = 0;
-      if (['student', 'teacher'].includes(role)) {
+      if (role === 'student') {
         const today = new Date().toISOString().slice(0, 10);
         if (user.lastLoginXpDate !== today) {
           loginBonus = 50;
@@ -315,10 +315,13 @@ async function handler(req, { params }) {
       if (groupId) {
         const g = await db.collection('groups').findOne({ id: groupId });
         if (!g) return NextResponse.json({ error: 'group not found' }, { status: 404 });
-        for (const mid of g.members) {
+        // Only award to student members
+        const memberDocs = await db.collection('users').find({ id: { $in: g.members } }, { projection: { id: 1, role: 1, _id: 0 } }).toArray();
+        const studentMembers = memberDocs.filter(m => m.role === 'student').map(m => m.id);
+        for (const mid of studentMembers) {
           await logXp(mid, amt, reason || (amt > 0 ? 'Group bonus' : 'Group penalty'), { groupId, awardedBy: guard.user.id, awardedByName: guard.user.name });
         }
-        return NextResponse.json({ success: true, members: g.members.length });
+        return NextResponse.json({ success: true, members: studentMembers.length, skipped: memberDocs.length - studentMembers.length });
       }
 
       let targetUserId = userId;
@@ -328,6 +331,10 @@ async function handler(req, { params }) {
         targetUserId = v.uploaderId;
       }
       if (!targetUserId) return NextResponse.json({ error: 'userId, videoId, or groupId required' }, { status: 400 });
+      // Only students can earn or lose XP
+      const targetUser = await db.collection('users').findOne({ id: targetUserId }, { projection: { role: 1, _id: 0 } });
+      if (!targetUser) return NextResponse.json({ error: 'target user not found' }, { status: 404 });
+      if (targetUser.role !== 'student') return NextResponse.json({ error: 'XP can only be awarded to students.' }, { status: 400 });
       await logXp(targetUserId, amt, reason || (amt > 0 ? 'Awarded by staff' : 'Reduced by staff'), { criteria: criteria || {}, videoId: videoId || null, awardedBy: guard.user.id, awardedByName: guard.user.name });
       return NextResponse.json({ success: true });
     }
@@ -658,8 +665,10 @@ async function handler(req, { params }) {
       };
       await db.collection('videos').insertOne(doc);
 
-      // Auto-award +5 XP for submitting a video
-      try { await logXp(u.id, 5, `Video submission: ${doc.title}`, { kind: 'submission', videoId: doc.id }); } catch (e) { console.error('XP submission error:', e); }
+      // Auto-award +5 XP for submitting a video — STUDENTS ONLY
+      if (u.role === 'student') {
+        try { await logXp(u.id, 5, `Video submission: ${doc.title}`, { kind: 'submission', videoId: doc.id }); } catch (e) { console.error('XP submission error:', e); }
+      }
 
       // Notify team via email
       const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || '';
@@ -775,10 +784,14 @@ async function handler(req, { params }) {
       const u = getUserFromRequest(req);
       if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
       let filter = {};
-      if (!STAFF_ROLES.includes(u.role)) {
-        // teachers and students see their own uploads
+      if (u.role === 'student') {
+        // students see only their own uploads
         filter = { uploaderId: u.id };
+      } else if (u.role === 'teacher') {
+        // teachers see their own uploads + all student submissions for review
+        filter = { $or: [{ uploaderId: u.id }, { uploaderRole: 'student' }] };
       }
+      // Staff see everything
       const rows = await db.collection('videos').find(filter, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(200).toArray();
       return NextResponse.json({ items: rows });
     }
@@ -801,12 +814,12 @@ async function handler(req, { params }) {
 
     // Update video status (staff)
     if (method === 'PATCH' && route.match(/^admin\/videos\/[^\/]+\/status$/)) {
-      const guard = requireStaff();
+      const guard = requireTeacherOrStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const id = route.split('/')[2];
       const { status } = await req.json();
       if (!['pending', 'approved', 'rejected'].includes(status)) return NextResponse.json({ error: 'invalid status' }, { status: 400 });
-      await db.collection('videos').updateOne({ id }, { $set: { status } });
+      await db.collection('videos').updateOne({ id }, { $set: { status, reviewedBy: guard.user.id, reviewedByName: guard.user.name, reviewedAt: new Date() } });
       return NextResponse.json({ success: true });
     }
 

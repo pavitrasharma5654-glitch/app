@@ -43,16 +43,21 @@ export default function Dashboard() {
       })
       .then((fresh) => {
         if (!fresh) return;
-        setToken(t);
         const stored = JSON.parse(u);
-        // Merge fresh info (in case role/email changed server-side)
         const merged = { ...stored, ...(fresh.user || {}) };
+        // Route by role: staff → /admin, teachers → /teacher, students stay here.
+        if (['super_admin', 'admin', 'expert'].includes(merged.role)) { router.replace('/admin'); return; }
+        if (merged.role === 'teacher') { router.replace('/teacher'); return; }
+        setToken(t);
         setUser(merged);
         localStorage.setItem('mome_user', JSON.stringify(merged));
       })
       .catch(() => {
         // Network error - fall back to stored data so user isn't kicked out
-        setToken(t); setUser(JSON.parse(u));
+        const stored = JSON.parse(u);
+        if (['super_admin', 'admin', 'expert'].includes(stored.role)) { router.replace('/admin'); return; }
+        if (stored.role === 'teacher') { router.replace('/teacher'); return; }
+        setToken(t); setUser(stored);
       });
   }, [router]);
 
@@ -148,10 +153,10 @@ export default function Dashboard() {
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
             <div className="px-3 py-1 rounded-full glass border border-red-500/30 inline-flex items-center gap-2 mb-4">
               <Sparkles className="w-3 h-3 text-red-400" />
-              <span className="text-[10px] tracking-[0.3em] text-red-300 uppercase">{user.role}</span>
+              <span className="text-[10px] tracking-[0.3em] text-red-300 uppercase">— STUDENT STUDIO</span>
             </div>
-            <h1 className="font-serif text-5xl md:text-6xl gradient-text-crimson text-glow">Your Studio</h1>
-            <p className="text-white/55 mt-2">Welcome, {user.name}. Submit your work for review and the chance to be featured.</p>
+            <h1 className="font-serif text-5xl md:text-6xl gradient-text-crimson text-glow">Welcome, {user.name}.</h1>
+            <p className="text-white/55 mt-2">Submit your work, earn XP, climb the leaderboard, and message your teachers.</p>
           </motion.div>
         </div>
       </section>

@@ -113,9 +113,14 @@ export default function Navbar() {
                         <LayoutDashboard className="w-4 h-4 text-red-400" /> Staff Dashboard
                       </Link>
                     )}
-                    {['teacher', 'student'].includes(user.role) && (
+                    {user.role === 'teacher' && (
+                      <Link href="/teacher" onClick={() => setMenuOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-white hover:bg-white/5 transition">
+                        <LayoutDashboard className="w-4 h-4 text-red-400" /> Teacher Studio
+                      </Link>
+                    )}
+                    {user.role === 'student' && (
                       <Link href="/dashboard" onClick={() => setMenuOpen(false)} className="flex items-center gap-2 px-4 py-3 text-sm text-white hover:bg-white/5 transition">
-                        <LayoutDashboard className="w-4 h-4 text-red-400" /> My Studio
+                        <LayoutDashboard className="w-4 h-4 text-red-400" /> Student Studio
                       </Link>
                     )}
                     <button onClick={logout} className="w-full flex items-center gap-2 px-4 py-3 text-sm text-white hover:bg-red-500/10 transition">
@@ -153,7 +158,8 @@ export default function Navbar() {
               {user ? (
                 <>
                   {['super_admin', 'admin', 'expert'].includes(user.role) && <Link href="/admin" onClick={() => setOpen(false)} className="py-2 text-red-400">Admin Dashboard</Link>}
-                  {['teacher', 'student'].includes(user.role) && <Link href="/dashboard" onClick={() => setOpen(false)} className="py-2 text-red-400">My Studio</Link>}
+                  {user.role === 'teacher' && <Link href="/teacher" onClick={() => setOpen(false)} className="py-2 text-red-400">Teacher Studio</Link>}
+                  {user.role === 'student' && <Link href="/dashboard" onClick={() => setOpen(false)} className="py-2 text-red-400">Student Studio</Link>}
                   <button onClick={logout} className="py-2 text-red-400 text-left">Logout</button>
                 </>
               ) : (
