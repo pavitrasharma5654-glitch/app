@@ -45,8 +45,9 @@ export default function Dashboard() {
         if (!fresh) return;
         const stored = JSON.parse(u);
         const merged = { ...stored, ...(fresh.user || {}) };
-        // Route by role: staff → /admin, teachers → /teacher, students stay here.
-        if (['super_admin', 'admin', 'expert'].includes(merged.role)) { router.replace('/admin'); return; }
+        // Route by role: super_admin/admin → /admin, expert → /expert, teacher → /teacher, students stay here.
+        if (['super_admin', 'admin'].includes(merged.role)) { router.replace('/admin'); return; }
+        if (merged.role === 'expert') { router.replace('/expert'); return; }
         if (merged.role === 'teacher') { router.replace('/teacher'); return; }
         setToken(t);
         setUser(merged);

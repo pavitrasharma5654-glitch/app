@@ -28,7 +28,8 @@ export default function Login() {
         toast.success(`Welcome back, ${data.user.name}.`);
       }
       const role = data.user.role;
-      if (['super_admin', 'admin', 'expert'].includes(role)) router.push('/admin');
+      if (['super_admin', 'admin'].includes(role)) router.push('/admin');
+      else if (role === 'expert') router.push('/expert');
       else if (role === 'teacher') router.push('/teacher');
       else router.push('/dashboard');
     } catch { toast.error('Network error'); }

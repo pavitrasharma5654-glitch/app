@@ -12,6 +12,7 @@ const links = [
   { href: '/founder', label: 'Founder' },
   { href: '/showcase', label: 'Showcase' },
   { href: '/leaderboard', label: 'Leaderboard' },
+  { href: '/marketplace', label: 'Marketplace' },
   { href: '/submit', label: 'Submit' },
   { href: '/partnership', label: 'Partner' },
   { href: '/contact', label: 'Contact' },

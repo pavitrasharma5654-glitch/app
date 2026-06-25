@@ -3,8 +3,9 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle, Video, Play, Eye, Star, UserPlus, BookOpen, Save, Plus, X, Layers, FileEdit, Upload, Image as ImageIcon, Award, TrendingDown, Lock, Unlock, MessagesSquare } from 'lucide-react';
+import { Users, FileText, Sparkles, Loader2, Shield, GraduationCap, User as UserIcon, MessageSquare, Trash2, AlertTriangle, Video, Play, Eye, Star, UserPlus, BookOpen, Save, Plus, X, Layers, FileEdit, Upload, Image as ImageIcon, Award, TrendingDown, Lock, Unlock, MessagesSquare, ShoppingBag } from 'lucide-react';
 import ChatPanel from '@/components/ChatPanel';
+import MarketplaceManager from '@/components/MarketplaceManager';
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 
@@ -32,8 +33,9 @@ export default function Admin() {
     const u = localStorage.getItem('mome_user');
     if (!t || !u) { router.push('/login'); return; }
     const parsed = JSON.parse(u);
-    if (!['super_admin', 'admin', 'expert'].includes(parsed.role)) { toast.error('Access denied. Staff only.'); router.push('/'); return; }
-    // Verify token freshness; if expired, force re-login
+    // Experts get their own dedicated dashboard
+    if (parsed.role === 'expert') { router.replace('/expert'); return; }
+    if (!['super_admin', 'admin'].includes(parsed.role)) { toast.error('Access denied. Staff only.'); router.push('/'); return; }
     fetch('/api/auth/me', { headers: { Authorization: `Bearer ${t}` } })
       .then((r) => {
         if (r.status === 401) {
@@ -48,6 +50,7 @@ export default function Admin() {
       .then((fresh) => {
         if (!fresh) return;
         const merged = { ...parsed, ...(fresh.user || {}) };
+        if (merged.role === 'expert') { router.replace('/expert'); return; }
         setToken(t); setUser(merged);
         localStorage.setItem('mome_user', JSON.stringify(merged));
       })
@@ -213,6 +216,7 @@ export default function Admin() {
                   { id: 'submissions', label: `Applications (${submissions.length})`, icon: FileText },
                   { id: 'users', label: `Users (${users.length})`, icon: Users },
                   { id: 'groups', label: `Groups (${groups.length})`, icon: Layers },
+                  { id: 'marketplace', label: 'Marketplace', icon: ShoppingBag },
                   { id: 'messages', label: 'My Messages', icon: MessagesSquare },
                   { id: 'chats-oversight', label: 'Chat Oversight', icon: MessageSquare, superOnly: true },
                   { id: 'staff', label: 'Staff Management', icon: Shield, superOnly: true },
@@ -220,7 +224,10 @@ export default function Admin() {
                   { id: 'content', label: 'Page Content', icon: FileEdit, superOnly: true },
                   { id: 'founder', label: 'Founder Photo', icon: UserIcon, superOnly: true },
                   { id: 'ai', label: `AI Chats (${convos.length})`, icon: MessageSquare },
-                ].filter(t => !t.superOnly || user.role === 'super_admin').map(t => (
+                ].filter(t => {
+                  if (t.superOnly && user.role !== 'super_admin') return false;
+                  return true;
+                }).map(t => (
                   <button key={t.id} onClick={() => setTab(t.id)} className={`px-4 py-2 rounded-full text-sm flex items-center gap-2 transition ${tab === t.id ? 'gradient-crimson text-white' : 'glass border border-white/10 text-white/70 hover:border-red-500/30'}`}>
                     <t.icon className="w-4 h-4" /> {t.label}
                   </button>
@@ -354,13 +361,17 @@ export default function Admin() {
                             <td className="p-4 text-white/50 text-xs">{new Date(u.createdAt).toLocaleDateString()}</td>
                             <td className="p-4">
                               <div className="flex items-center gap-2">
-                                <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value)} className="bg-black border border-white/10 rounded-lg px-2 py-1 text-xs">
-                                  <option value="student">Student</option>
-                                  <option value="teacher">Teacher</option>
-                                  <option value="expert">Expert</option>
-                                  <option value="admin">Admin</option>
-                                  <option value="super_admin">Super Admin</option>
-                                </select>
+                                {user.role === 'super_admin' ? (
+                                  <select value={u.role} onChange={(e) => changeRole(u.id, e.target.value)} className="bg-black border border-white/10 rounded-lg px-2 py-1 text-xs">
+                                    <option value="student">Student</option>
+                                    <option value="teacher">Teacher</option>
+                                    <option value="expert">Expert</option>
+                                    <option value="admin">Admin</option>
+                                    <option value="super_admin">Super Admin</option>
+                                  </select>
+                                ) : (
+                                  <RoleBadge role={u.role} />
+                                )}
                                 <button onClick={() => deleteUser(u.id, u.name)} disabled={u.id === user.id} className="opacity-60 hover:opacity-100 hover:text-red-400 disabled:opacity-20 disabled:cursor-not-allowed transition p-1.5 rounded-lg hover:bg-red-500/10" aria-label="Delete user">
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -483,6 +494,10 @@ export default function Admin() {
 
               {tab === 'messages' && (
                 <ChatPanel token={token} currentUser={user} />
+              )}
+
+              {tab === 'marketplace' && (
+                <MarketplaceManager token={token} />
               )}
 
               {tab === 'chats-oversight' && user.role === 'super_admin' && (

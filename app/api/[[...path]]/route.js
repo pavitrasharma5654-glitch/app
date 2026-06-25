@@ -140,10 +140,14 @@ async function handler(req, { params }) {
       const body = await req.json();
       const doc = { id: uuidv4(), type: cfg.type, data: body, status: 'new', createdAt: new Date() };
       await db.collection('form_submissions').insertOne(doc);
-      // Send email notification
+      // Pull all experts so the query is routed to them for resolution.
+      const experts = await db.collection('users').find({ role: 'expert' }, { projection: { email: 1, _id: 0 } }).toArray();
+      const expertEmails = experts.map((e) => e.email).filter(Boolean);
+      // Send email notification (To: notification mailbox + experts; ReplyTo: submitter)
       const rows = Object.entries(body).map(([k, v]) => [k.replace(/([A-Z])/g, ' $1').replace(/^./, (c) => c.toUpperCase()), v]);
-      const html = brandTemplate({ heading: cfg.heading, subheading: cfg.subject.toUpperCase(), rows, footerNote: 'Submitted via the MØMÉ website. Reply directly to this email to respond to the sender.' });
-      sendEmail({ to: NOTIFY, subject: `[MØMÉ] ${cfg.subject}`, html, replyTo: body.email }).catch((e) => console.error('Email error:', e));
+      const html = brandTemplate({ heading: cfg.heading, subheading: cfg.subject.toUpperCase(), rows, footerNote: 'Submitted via the MØMÉ website. Reply directly to this email to respond to the sender. Forwarded to all assigned experts for follow-up.' });
+      const recipients = [NOTIFY, ...expertEmails].filter(Boolean).join(', ');
+      sendEmail({ to: recipients, subject: `[MØMÉ] ${cfg.subject}`, html, replyTo: body.email }).catch((e) => console.error('Email error:', e));
       return NextResponse.json({ success: true, id: doc.id });
     }
 
@@ -156,7 +160,7 @@ async function handler(req, { params }) {
     };
 
     if (method === 'GET' && route === 'admin/stats') {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const [users, submissions, conversations] = await Promise.all([
         db.collection('users').countDocuments(),
@@ -168,14 +172,14 @@ async function handler(req, { params }) {
     }
 
     if (method === 'GET' && route === 'admin/submissions') {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const rows = await db.collection('form_submissions').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(200).toArray();
       return NextResponse.json({ items: rows });
     }
 
     if (method === 'GET' && route === 'admin/users') {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const rows = await db.collection('users').find({}, { projection: { _id: 0, passwordHash: 0 } }).sort({ createdAt: -1 }).limit(500).toArray();
       return NextResponse.json({ items: rows });
@@ -190,14 +194,18 @@ async function handler(req, { params }) {
       return NextResponse.json({ success: true });
     }
 
-    // Create user (super admin only) - directly create staff/student accounts
+    // Create user (staff: super_admin/admin/expert) - directly create staff/student accounts
     if (method === 'POST' && route === 'admin/users') {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const { name, email, password, role } = await req.json();
       if (!name || !email || !password || !role) return NextResponse.json({ error: 'Missing fields' }, { status: 400 });
       if (password.length < 6) return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
       if (!['super_admin', 'admin', 'expert', 'teacher', 'student'].includes(role)) return NextResponse.json({ error: 'Invalid role' }, { status: 400 });
+      // Only super_admin can create other super_admin or admin accounts
+      if (['super_admin', 'admin'].includes(role) && guard.user.role !== 'super_admin') {
+        return NextResponse.json({ error: 'Only super_admin can create admin or super_admin accounts.' }, { status: 403 });
+      }
       const lower = email.toLowerCase().trim();
       const existing = await db.collection('users').findOne({ email: lower });
       if (existing) return NextResponse.json({ error: 'An account with this email already exists' }, { status: 400 });
@@ -230,9 +238,9 @@ async function handler(req, { params }) {
       const doc = await db.collection('site_content').findOne({ key }, { projection: { _id: 0 } });
       return NextResponse.json({ content: doc?.content || null });
     }
-    // Generic page content - admin write
+    // Generic page content - staff write
     if (method === 'PUT' && route.startsWith('admin/site-content/')) {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const key = route.slice('admin/site-content/'.length);
       if (!key) return NextResponse.json({ error: 'key required' }, { status: 400 });
@@ -247,7 +255,7 @@ async function handler(req, { params }) {
 
     // =============== FOUNDER PHOTO ===============
     if (method === 'POST' && route === 'admin/founder-photo') {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const formData = await req.formData();
       const file = formData.get('file');
@@ -522,30 +530,41 @@ async function handler(req, { params }) {
     // =============== ADMIN CONTENT MANAGER ===============
     // List all site_content keys
     if (method === 'GET' && route === 'admin/site-content') {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const rows = await db.collection('site_content').find({}, { projection: { _id: 0 } }).toArray();
       return NextResponse.json({ items: rows });
     }
 
     if (method === 'GET' && route === 'admin/conversations') {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const rows = await db.collection('ai_conversations').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).limit(100).toArray();
       return NextResponse.json({ items: rows });
     }
 
-    // DELETE endpoints (admin only)
+    // DELETE endpoints (staff only)
     if (method === 'DELETE' && route.startsWith('admin/submissions/')) {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const id = route.split('/')[2];
       const r = await db.collection('form_submissions').deleteOne({ id });
       return NextResponse.json({ success: true, deleted: r.deletedCount });
     }
 
+    // Update form submission status (new / in_progress / resolved)
+    if (method === 'PATCH' && route.match(/^admin\/submissions\/[^\/]+\/status$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      const { status } = await req.json();
+      if (!['new', 'in_progress', 'resolved'].includes(status)) return NextResponse.json({ error: 'invalid status' }, { status: 400 });
+      await db.collection('form_submissions').updateOne({ id }, { $set: { status, updatedBy: guard.user.name, updatedAt: new Date() } });
+      return NextResponse.json({ success: true });
+    }
+
     if (method === 'DELETE' && route.startsWith('admin/conversations/')) {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const id = route.split('/')[2];
       const r = await db.collection('ai_conversations').deleteOne({ id });
@@ -553,22 +572,23 @@ async function handler(req, { params }) {
     }
 
     if (method === 'DELETE' && route === 'admin/conversations') {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const r = await db.collection('ai_conversations').deleteMany({});
       return NextResponse.json({ success: true, deleted: r.deletedCount });
     }
 
     if (method === 'DELETE' && route.startsWith('admin/users/')) {
-      const guard = requireAdmin();
+      const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const id = route.split('/')[2];
-      // Prevent deleting yourself
+      // Prevent deleting yourself or super_admin (unless you ARE super_admin)
       const me = getUserFromRequest(req);
       const target = await db.collection('users').findOne({ id });
       if (!target) return NextResponse.json({ error: 'user not found' }, { status: 404 });
       if (target.id === me.id) return NextResponse.json({ error: 'cannot delete your own account' }, { status: 400 });
       if (target.email === SUPER_ADMIN) return NextResponse.json({ error: 'cannot delete the founder super admin account' }, { status: 400 });
+      if (target.role === 'super_admin' && me.role !== 'super_admin') return NextResponse.json({ error: 'only the super admin can delete a super admin' }, { status: 403 });
       const r = await db.collection('users').deleteOne({ id });
       return NextResponse.json({ success: true, deleted: r.deletedCount });
     }
@@ -871,6 +891,133 @@ async function handler(req, { params }) {
       return NextResponse.json({ success: true });
     }
 
+    // =============== MARKETPLACE ===============
+    // Public list of active products
+    if (method === 'GET' && route === 'marketplace/products') {
+      const rows = await db.collection('products').find({ active: { $ne: false } }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
+      return NextResponse.json({ items: rows });
+    }
+
+    // Staff list (incl. inactive)
+    if (method === 'GET' && route === 'admin/marketplace') {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const rows = await db.collection('products').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
+      return NextResponse.json({ items: rows });
+    }
+
+    // Create product (staff)
+    if (method === 'POST' && route === 'admin/marketplace') {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const { name, description, mrp, category, imageUrl, stock } = await req.json();
+      if (!name || !mrp) return NextResponse.json({ error: 'name and mrp required' }, { status: 400 });
+      const product = {
+        id: uuidv4(),
+        name: String(name).trim(),
+        description: String(description || '').trim(),
+        mrp: Number(mrp),
+        category: String(category || 'general'),
+        imageUrl: String(imageUrl || ''),
+        stock: typeof stock === 'number' ? stock : -1,
+        active: true,
+        createdBy: guard.user.id,
+        createdByName: guard.user.name,
+        createdAt: new Date(),
+      };
+      await db.collection('products').insertOne(product);
+      const { _id, ...rest } = product;
+      return NextResponse.json({ success: true, product: rest });
+    }
+
+    // Update product (staff)
+    if (method === 'PATCH' && route.match(/^admin\/marketplace\/[^\/]+$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      const body = await req.json();
+      const upd = {};
+      ['name', 'description', 'category', 'imageUrl'].forEach((k) => { if (typeof body[k] === 'string') upd[k] = body[k]; });
+      if (typeof body.mrp === 'number') upd.mrp = body.mrp;
+      if (typeof body.stock === 'number') upd.stock = body.stock;
+      if (typeof body.active === 'boolean') upd.active = body.active;
+      await db.collection('products').updateOne({ id }, { $set: upd });
+      return NextResponse.json({ success: true });
+    }
+
+    // Delete product (staff)
+    if (method === 'DELETE' && route.match(/^admin\/marketplace\/[^\/]+$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      await db.collection('products').deleteOne({ id });
+      return NextResponse.json({ success: true });
+    }
+
+    // Redeem product (student spends XP for a discount voucher)
+    // Body: { productId, xpSpent }
+    // Rules: xpSpent ∈ {50,100,150,200,250,300,350}; discount = (xpSpent / 50) * 10
+    if (method === 'POST' && route === 'marketplace/redeem') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      if (u.role !== 'student') return NextResponse.json({ error: 'Only students can redeem XP.' }, { status: 403 });
+      const { productId, xpSpent } = await req.json();
+      const xp = parseInt(xpSpent, 10);
+      const VALID = [50, 100, 150, 200, 250, 300, 350];
+      if (!VALID.includes(xp)) return NextResponse.json({ error: 'xpSpent must be one of: ' + VALID.join(', ') }, { status: 400 });
+      const product = await db.collection('products').findOne({ id: productId, active: { $ne: false } });
+      if (!product) return NextResponse.json({ error: 'Product not found' }, { status: 404 });
+      if (product.stock === 0) return NextResponse.json({ error: 'Out of stock' }, { status: 400 });
+      const me = await db.collection('users').findOne({ id: u.id });
+      if ((me?.xp || 0) < xp) return NextResponse.json({ error: `You need ${xp} XP. You have ${me?.xp || 0}.` }, { status: 400 });
+      const discountPercent = (xp / 50) * 10; // 10..70
+      const finalPrice = Math.round(product.mrp * (1 - discountPercent / 100) * 100) / 100;
+      const savings = Math.round((product.mrp - finalPrice) * 100) / 100;
+      const code = 'MOME-' + Math.random().toString(36).slice(2, 8).toUpperCase();
+      // Deduct XP via logXp (negative)
+      await logXp(u.id, -xp, `Marketplace redemption: ${product.name} (${discountPercent}% off)`, { kind: 'redeem', productId: product.id });
+      // Decrement stock if finite
+      if (typeof product.stock === 'number' && product.stock > 0) {
+        await db.collection('products').updateOne({ id: product.id }, { $inc: { stock: -1 } });
+      }
+      const redemption = {
+        id: uuidv4(), userId: u.id, userName: u.name, userEmail: u.email,
+        productId: product.id, productName: product.name, mrp: product.mrp,
+        xpSpent: xp, discountPercent, finalPrice, savings,
+        code, status: 'pending', createdAt: new Date(),
+      };
+      await db.collection('redemptions').insertOne(redemption);
+      const { _id, ...rest } = redemption;
+      return NextResponse.json({ success: true, redemption: rest });
+    }
+
+    // My redemptions
+    if (method === 'GET' && route === 'me/redemptions') {
+      const u = getUserFromRequest(req);
+      if (!u) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
+      const rows = await db.collection('redemptions').find({ userId: u.id }, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
+      return NextResponse.json({ items: rows });
+    }
+
+    // Admin: list all redemptions
+    if (method === 'GET' && route === 'admin/redemptions') {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const rows = await db.collection('redemptions').find({}, { projection: { _id: 0 } }).sort({ createdAt: -1 }).toArray();
+      return NextResponse.json({ items: rows });
+    }
+
+    // Admin: update redemption status (fulfilled / cancelled)
+    if (method === 'PATCH' && route.match(/^admin\/redemptions\/[^\/]+$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      const { status } = await req.json();
+      if (!['pending', 'fulfilled', 'cancelled'].includes(status)) return NextResponse.json({ error: 'invalid status' }, { status: 400 });
+      await db.collection('redemptions').updateOne({ id }, { $set: { status, updatedAt: new Date(), updatedBy: guard.user.name } });
+      return NextResponse.json({ success: true });
+    }
+
     // =============== DIRECT MESSAGES (Private Chat) ===============
     // Helper: build thread id from two userIds (deterministic ordering)
     const buildThreadId = (a, b) => [a, b].sort().join('::');
@@ -954,10 +1101,10 @@ async function handler(req, { params }) {
       return NextResponse.json({ success: true, message: rest });
     }
 
-    // =============== ADMIN CHAT OVERSIGHT ===============
+    // =============== ADMIN CHAT OVERSIGHT (super_admin only) ===============
     // List all threads w/ participants + last message + count
     if (method === 'GET' && route === 'admin/chats') {
-      const guard = requireStaff();
+      const guard = requireAdmin();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       // Aggregate by threadId
       const pipeline = [
@@ -984,9 +1131,9 @@ async function handler(req, { params }) {
       return NextResponse.json({ items });
     }
 
-    // Get a single thread (admin oversight)
+    // Get a single thread (super_admin oversight)
     if (method === 'GET' && route.match(/^admin\/chats\/[^\/]+$/)) {
-      const guard = requireStaff();
+      const guard = requireAdmin();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
       const threadId = decodeURIComponent(route.split('/')[2]);
       const msgs = await db.collection('messages').find({ threadId }, { projection: { _id: 0 } }).sort({ createdAt: 1 }).toArray();

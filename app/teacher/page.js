@@ -37,7 +37,8 @@ export default function TeacherDashboard() {
         const stored = JSON.parse(u);
         const merged = { ...stored, ...(fresh.user || {}) };
         // Route by role
-        if (['super_admin', 'admin', 'expert'].includes(merged.role)) { router.replace('/admin'); return; }
+        if (['super_admin', 'admin'].includes(merged.role)) { router.replace('/admin'); return; }
+        if (merged.role === 'expert') { router.replace('/expert'); return; }
         if (merged.role === 'student') { router.replace('/dashboard'); return; }
         if (merged.role !== 'teacher') { router.replace('/'); return; }
         setToken(t); setUser(merged);
