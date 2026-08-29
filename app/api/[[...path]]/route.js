@@ -16,7 +16,7 @@ ABOUT FSME: The flagship program covering 10 pillars: Public Speaking, Entrepren
 
 PRICING: Starts from ₹1000 per month. Plans: Foundation (₹1000/mo), Accelerator (₹2500/mo), Institutional (Custom for schools).
 
-FOUNDER: Pavitra Sharma — actor, author, entrepreneur, visionary.
+FOUNDER: Pavitra Sharma (male, he/him) — actor, author, entrepreneur, visionary. Always refer to the founder as "he" or "him" — never "she" or "her". The founder is a male leader; use masculine pronouns exclusively when speaking about Pavitra Sharma.
 
 CONTACT: +91 9817034041 | themomentis.mome@gmail.com
 
@@ -253,7 +253,7 @@ async function handler(req, { params }) {
       return NextResponse.json({ success: true });
     }
 
-    // =============== FOUNDER PHOTO ===============
+    // =============== FOUNDER PHOTO (stored in MongoDB for persistence across redeploys) ===============
     if (method === 'POST' && route === 'admin/founder-photo') {
       const guard = requireStaff();
       if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
@@ -261,39 +261,62 @@ async function handler(req, { params }) {
       const file = formData.get('file');
       if (!file || typeof file === 'string') return NextResponse.json({ error: 'No file' }, { status: 400 });
       if (file.size > 10 * 1024 * 1024) return NextResponse.json({ error: 'Max 10MB' }, { status: 400 });
-      const fs = await import('fs');
-      const path = await import('path');
-      const dir = path.join(process.cwd(), 'uploads');
-      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-      const ext = (file.name?.split('.').pop() || 'png').toLowerCase();
-      const filename = `founder.${ext}`;
-      const filepath = path.join(dir, filename);
       const buf = Buffer.from(await file.arrayBuffer());
-      fs.writeFileSync(filepath, buf);
+      const ext = (file.name?.split('.').pop() || 'png').toLowerCase();
+      const contentType = file.type || (ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png');
+      // Persist to MongoDB as a Binary blob so it survives container redeploys.
       await db.collection('site_content').updateOne(
         { key: 'founder_photo' },
-        { $set: { key: 'founder_photo', content: { filename, ext, updatedAt: new Date() }, updatedAt: new Date() } },
+        { $set: {
+            key: 'founder_photo',
+            content: { ext, contentType, size: buf.length, updatedAt: new Date() },
+            binary: buf, // MongoDB stores this as BSON Binary automatically
+            updatedAt: new Date(),
+            updatedBy: guard.user.id,
+          } },
         { upsert: true }
       );
+      // Also write a filesystem copy as a warm cache (best-effort, non-fatal).
+      try {
+        const fs = await import('fs');
+        const path = await import('path');
+        const dir = path.join(process.cwd(), 'uploads', 'images');
+        if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, `founder.${ext}`), buf);
+      } catch { /* non-fatal */ }
       return NextResponse.json({ success: true, url: `/api/founder-photo?t=${Date.now()}` });
     }
 
     if (method === 'GET' && route === 'founder-photo') {
+      // Primary: read from MongoDB (persists across container redeploys)
+      const doc = await db.collection('site_content').findOne({ key: 'founder_photo' });
+      if (doc?.binary) {
+        // Handle both raw Buffer and BSON Binary (has .buffer property)
+        const raw = doc.binary.buffer ? Buffer.from(doc.binary.buffer) : Buffer.from(doc.binary);
+        const ct = doc.content?.contentType || 'image/png';
+        return new Response(raw, {
+          status: 200,
+          headers: { 'Content-Type': ct, 'Cache-Control': 'public, max-age=300' },
+        });
+      }
+      // Fallback: legacy filesystem cache (only useful before first Mongo save)
       const fs = await import('fs');
       const path = await import('path');
-      const doc = await db.collection('site_content').findOne({ key: 'founder_photo' });
-      const filename = doc?.content?.filename;
-      let filepath;
-      if (filename) filepath = path.join(process.cwd(), 'uploads', filename);
-      if (!filepath || !fs.existsSync(filepath)) {
-        // Fallback to original public file (preview only)
-        filepath = path.join(process.cwd(), 'public', 'images', 'founder.png');
+      const filename = doc?.content?.filename || 'founder.png';
+      const candidates = [
+        path.join(process.cwd(), 'uploads', 'images', filename),
+        path.join(process.cwd(), 'uploads', filename),
+        path.join(process.cwd(), 'public', 'images', 'founder.png'),
+      ];
+      for (const filepath of candidates) {
+        if (fs.existsSync(filepath)) {
+          const buf = fs.readFileSync(filepath);
+          const ext = filepath.split('.').pop().toLowerCase();
+          const ct = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+          return new Response(buf, { status: 200, headers: { 'Content-Type': ct, 'Cache-Control': 'public, max-age=300' } });
+        }
       }
-      if (!fs.existsSync(filepath)) return NextResponse.json({ error: 'not found' }, { status: 404 });
-      const buf = fs.readFileSync(filepath);
-      const ext = filepath.split('.').pop().toLowerCase();
-      const ct = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
-      return new Response(buf, { status: 200, headers: { 'Content-Type': ct, 'Cache-Control': 'public, max-age=300' } });
+      return NextResponse.json({ error: 'not found' }, { status: 404 });
     }
 
     // =============== XP / LEVELS ===============
@@ -889,6 +912,66 @@ async function handler(req, { params }) {
       deleteVideoFile(v.filename);
       await db.collection('videos').deleteOne({ id });
       return NextResponse.json({ success: true });
+    }
+
+    // =============== PRODUCT IMAGE LIBRARY (stored in MongoDB) ===============
+    // Upload a new product image
+    if (method === 'POST' && route === 'admin/product-images') {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const formData = await req.formData();
+      const file = formData.get('file');
+      if (!file || typeof file === 'string') return NextResponse.json({ error: 'No file' }, { status: 400 });
+      if (file.size > 5 * 1024 * 1024) return NextResponse.json({ error: 'Max 5MB per image' }, { status: 400 });
+      const allowed = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+      if (file.type && !allowed.includes(file.type)) return NextResponse.json({ error: 'Only PNG, JPG, WEBP, GIF images allowed' }, { status: 400 });
+      const buf = Buffer.from(await file.arrayBuffer());
+      const id = uuidv4();
+      const doc = {
+        id,
+        filename: file.name || `${id}.png`,
+        contentType: file.type || 'image/png',
+        size: buf.length,
+        binary: buf,
+        uploadedBy: guard.user.id,
+        uploadedByName: guard.user.name,
+        createdAt: new Date(),
+      };
+      await db.collection('product_images').insertOne(doc);
+      return NextResponse.json({ success: true, id, url: `/api/product-images/${id}`, filename: doc.filename, size: doc.size, contentType: doc.contentType });
+    }
+
+    // List images in the library (staff)
+    if (method === 'GET' && route === 'admin/product-images') {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const rows = await db.collection('product_images').find({}, { projection: { _id: 0, binary: 0 } }).sort({ createdAt: -1 }).limit(200).toArray();
+      const items = rows.map((r) => ({ ...r, url: `/api/product-images/${r.id}` }));
+      return NextResponse.json({ items });
+    }
+
+    // Delete an image from library (staff)
+    if (method === 'DELETE' && route.match(/^admin\/product-images\/[^\/]+$/)) {
+      const guard = requireStaff();
+      if (guard.error) return NextResponse.json({ error: guard.error }, { status: guard.status });
+      const id = route.split('/')[2];
+      const r = await db.collection('product_images').deleteOne({ id });
+      return NextResponse.json({ success: true, deleted: r.deletedCount });
+    }
+
+    // Serve a product image (public, so it can be shown on the public marketplace)
+    if (method === 'GET' && route.match(/^product-images\/[^\/]+$/)) {
+      const id = route.split('/')[1];
+      const doc = await db.collection('product_images').findOne({ id });
+      if (!doc || !doc.binary) return NextResponse.json({ error: 'not found' }, { status: 404 });
+      const raw = doc.binary.buffer ? Buffer.from(doc.binary.buffer) : Buffer.from(doc.binary);
+      return new Response(raw, {
+        status: 200,
+        headers: {
+          'Content-Type': doc.contentType || 'image/png',
+          'Cache-Control': 'public, max-age=86400, immutable',
+        },
+      });
     }
 
     // =============== MARKETPLACE ===============

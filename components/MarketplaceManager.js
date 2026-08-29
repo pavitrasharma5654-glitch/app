@@ -1,8 +1,8 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { Plus, Trash2, Edit3, Save, X, ShoppingBag, Loader2, Power, PowerOff, ExternalLink } from 'lucide-react';
+import { Plus, Trash2, Edit3, Save, X, ShoppingBag, Loader2, Power, PowerOff, ExternalLink, Upload, Image as ImageIcon, Library, Check } from 'lucide-react';
 
 export default function MarketplaceManager({ token }) {
   const [products, setProducts] = useState([]);
@@ -149,7 +149,8 @@ function ProductEditor({ token, product, onClose }) {
               <option value="general">General</option>
             </select>
           </div>
-          <Field label="Image URL (optional)" value={form.imageUrl} onChange={(v) => setForm({ ...form, imageUrl: v })} placeholder="https://..." />
+          <Field label="Image URL (optional)" value={form.imageUrl} onChange={(v) => setForm({ ...form, imageUrl: v })} placeholder="https://... or use Upload / Library below" />
+          <ImagePickerSection token={token} imageUrl={form.imageUrl} setImageUrl={(u) => setForm({ ...form, imageUrl: u })} />
           <div className="flex gap-3 justify-end pt-4 border-t border-white/5">
             <button onClick={onClose} className="px-5 py-2.5 rounded-full glass border border-white/10 text-sm">Cancel</button>
             <button onClick={save} disabled={saving} className="px-6 py-2.5 rounded-full gradient-crimson glow-crimson-sm text-sm flex items-center gap-2 disabled:opacity-50">
@@ -172,5 +173,151 @@ function Field({ label, value, onChange, type = 'text', textarea = false, placeh
         <input type={type} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="mt-2 w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-sm focus:outline-none focus:border-red-500/50" />
       )}
     </label>
+  );
+}
+
+function ImagePickerSection({ token, imageUrl, setImageUrl }) {
+  const [uploading, setUploading] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const handleUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { toast.error('Max 5MB'); return; }
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const r = await fetch('/api/admin/product-images', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: fd,
+      });
+      const d = await r.json();
+      if (r.ok) {
+        setImageUrl(d.url);
+        toast.success('Image uploaded and set');
+      } else {
+        toast.error(d.error || 'Upload failed');
+      }
+    } catch { toast.error('Network error'); }
+    finally { setUploading(false); if (fileInputRef.current) fileInputRef.current.value = ''; }
+  };
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap gap-2">
+        <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleUpload} className="hidden" />
+        <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading} className="px-4 py-2 rounded-full glass border border-red-500/30 text-red-300 hover:bg-red-500/10 text-xs flex items-center gap-1.5 disabled:opacity-50">
+          {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+          {uploading ? 'Uploading...' : 'Upload New'}
+        </button>
+        <button type="button" onClick={() => setLibraryOpen(true)} className="px-4 py-2 rounded-full glass border border-white/10 hover:border-red-500/30 text-xs flex items-center gap-1.5">
+          <Library className="w-3.5 h-3.5" /> Choose From Library
+        </button>
+        {imageUrl && (
+          <button type="button" onClick={() => setImageUrl('')} className="px-4 py-2 rounded-full glass border border-white/10 text-white/60 hover:text-red-400 text-xs flex items-center gap-1.5">
+            <X className="w-3.5 h-3.5" /> Clear
+          </button>
+        )}
+      </div>
+      {imageUrl && (
+        <div className="mt-2 rounded-xl overflow-hidden border border-white/10 bg-black/30 aspect-video max-w-sm">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={imageUrl} alt="preview" className="w-full h-full object-cover" onError={(e) => { e.currentTarget.style.opacity = '0.3'; }} />
+        </div>
+      )}
+      {libraryOpen && (
+        <ImageLibraryModal token={token} onClose={() => setLibraryOpen(false)} onPick={(url) => { setImageUrl(url); setLibraryOpen(false); toast.success('Image selected from library'); }} />
+      )}
+    </div>
+  );
+}
+
+function ImageLibraryModal({ token, onClose, onPick }) {
+  const [images, setImages] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const load = async () => {
+    setLoading(true);
+    try {
+      const r = await fetch('/api/admin/product-images', { headers: { Authorization: `Bearer ${token}` } });
+      const d = await r.json();
+      setImages(d.items || []);
+    } catch { /* noop */ }
+    finally { setLoading(false); }
+  };
+  useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
+
+  const upload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) { toast.error('Max 5MB'); return; }
+    setUploading(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const r = await fetch('/api/admin/product-images', { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: fd });
+      const d = await r.json();
+      if (r.ok) { toast.success('Uploaded to library'); load(); }
+      else toast.error(d.error || 'Upload failed');
+    } catch { toast.error('Network error'); }
+    finally { setUploading(false); if (fileInputRef.current) fileInputRef.current.value = ''; }
+  };
+
+  const remove = async (id) => {
+    if (!window.confirm('Delete this image from the library? Products using it will show a broken image.')) return;
+    const r = await fetch(`/api/admin/product-images/${id}`, { method: 'DELETE', headers: { Authorization: `Bearer ${token}` } });
+    if (r.ok) { toast.success('Deleted'); load(); }
+    else toast.error('Failed');
+  };
+
+  return (
+    <div className="fixed inset-0 z-[10010] flex items-center justify-center p-4 bg-black/85 backdrop-blur-sm" onClick={onClose}>
+      <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} onClick={(e) => e.stopPropagation()} className="glass-strong rounded-3xl border border-red-500/30 max-w-4xl w-full p-6 max-h-[85vh] overflow-y-auto">
+        <div className="flex items-center justify-between mb-5 flex-wrap gap-3">
+          <div>
+            <div className="text-xs tracking-[0.4em] text-red-400 mb-1">— PRODUCT LIBRARY</div>
+            <h3 className="font-serif text-2xl gradient-text-metal">Choose or Upload Image</h3>
+          </div>
+          <div className="flex gap-2">
+            <input ref={fileInputRef} type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={upload} className="hidden" />
+            <button type="button" onClick={() => fileInputRef.current?.click()} disabled={uploading} className="px-4 py-2 rounded-full gradient-crimson glow-crimson-sm text-xs flex items-center gap-1.5 disabled:opacity-50">
+              {uploading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5" />}
+              Upload New
+            </button>
+            <button type="button" onClick={onClose} className="p-2 text-white/60 hover:text-white"><X className="w-5 h-5" /></button>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin text-red-400" /></div>
+        ) : images.length === 0 ? (
+          <div className="text-center py-20 text-white/50">
+            <ImageIcon className="w-12 h-12 mx-auto mb-3 text-white/20" />
+            <p className="text-sm">Library is empty. Upload the first product image.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+            {images.map((img) => (
+              <div key={img.id} className="relative group rounded-xl overflow-hidden border border-white/10 hover:border-red-500/40 aspect-square bg-black/40">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={img.url} alt={img.filename} className="w-full h-full object-cover" />
+                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition flex items-center justify-center gap-2">
+                  <button type="button" onClick={() => onPick(img.url)} className="px-3 py-1.5 rounded-full gradient-crimson text-xs flex items-center gap-1.5"><Check className="w-3.5 h-3.5" /> Use</button>
+                  <button type="button" onClick={() => remove(img.id)} className="p-1.5 rounded-full glass border border-red-500/30 text-red-300"><Trash2 className="w-3.5 h-3.5" /></button>
+                </div>
+                <div className="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/80 to-transparent px-2 py-1">
+                  <div className="text-[10px] text-white/70 truncate">{img.filename}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </motion.div>
+    </div>
   );
 }
